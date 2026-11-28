@@ -2802,6 +2802,60 @@ local motionProps = PreviewProps.new(workspace, true)
 local world = World.new()
 local view = View.new(player, pointer)
 app.view = view
+-- Experimental client-side Draw duration preference. No server requests or validation changes.
+do
+    local metadata,original,lastApplied
+    local retryAt,elapsed=0,0
+    local function restore()
+        if metadata and original and lastApplied then
+            pcall(function()
+                if metadata.HoldTime==lastApplied then metadata.HoldTime=original end
+            end)
+        end
+        lastApplied=nil
+    end
+    local function resolve()
+        if metadata then return true end
+        if os.clock()<retryAt then return false end
+        retryAt=os.clock()+2
+        local ok,result=pcall(function()
+            local content=ReplicatedStorage:FindFirstChild("Content")
+            local styles=content and content:FindFirstChild("Style")
+            local style=styles and styles:FindFirstChild("Koruto")
+            local special=style and style:FindFirstChild("Special")
+            assert(special and special:IsA("ModuleScript"),"Koruto special missing")
+            local value=require(special)
+            local draw=value.Metadata and value.Metadata.Draw
+            assert(type(draw)=="table" and type(draw.HoldTime)=="number","Draw duration unavailable")
+            return draw
+        end)
+        if not ok then app.korutoDurationStatus="Waiting for Draw metadata";return false end
+        metadata=result;original=metadata.HoldTime
+        return true
+    end
+    scope:on(RunService.Heartbeat,function(dt)
+        elapsed+=dt
+        if elapsed<.12 then return end
+        elapsed=0
+        if app.stopping or not app.s.korutoDurationOverride then
+            restore()
+            app.korutoDurationStatus=if original then string.format("Original: %.2f s",original) else "Original duration"
+            return
+        end
+        if not resolve() then return end
+        local wanted=math.clamp(app.s.korutoDurationMs/1000,1.25,3)
+        if metadata.HoldTime~=wanted then
+            local ok=pcall(function() metadata.HoldTime=wanted end)
+            if not ok or metadata.HoldTime~=wanted then
+                app.korutoDurationStatus="Draw duration is read-only";return
+            end
+        end
+        lastApplied=wanted
+        app.korutoDurationStatus=string.format("Client HoldTime: %.2f s | original %.2f s",metadata.HoldTime,original)
+    end)
+    scope:add(restore)
+end
+
 -- Read-only Draw visual telemetry. Follow the local player's existing aim, never write gameplay state.
 do
     local collection=game:GetService("CollectionService")
