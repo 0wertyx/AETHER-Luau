@@ -6,65 +6,178 @@ local function deviceAdapter()
  if type(readfile)~="function" or type(writefile)~="function" then return nil end
  return {read=readfile,write=writefile}
 end
+-- V2 records: independent alternating slots, read-back validation, and a manifest.
+-- The legacy bank is retained on disk as a migration source.
 local function decodeSlot(raw)
- assert(type(raw)=="string" and #raw<=115000,"Invalid slot size")
+ assert(type(raw)=="string" and #raw<=115000,"Invalid legacy slot size")
  local obj=Http:JSONDecode(raw)
- assert(obj.format=="aether.device/1" and type(obj.seq)=="number" and obj.seq>=1 and obj.seq<=1e12 and obj.seq%1==0,"Invalid slot")
+ assert(type(obj)=="table" and obj.format=="aether.device/1" and type(obj.seq)=="number" and obj.seq>=1 and obj.seq%1==0,"Invalid legacy slot")
  return S.bank(obj.data),obj.seq
 end
-function Store:readDevice()
+local function recordId(prefix,name)
+ return prefix..(name:gsub(".",function(c) return string.format("%02x",string.byte(c)) end))
+end
+local function decodeRecord(raw,id)
+ assert(type(raw)=="string" and #raw<=2097152,"Invalid record size")
+ local obj=Http:JSONDecode(raw)
+ assert(type(obj)=="table" and obj.format=="aether.record/2" and obj.id==id and type(obj.seq)=="number" and obj.seq>=1 and obj.seq<=1e12 and obj.seq%1==0 and type(obj.data)=="table","Invalid record")
+ return obj
+end
+function Store:recordPath(id,suffix)
+ return self.devicePrefix.."_v2_"..id.."_"..suffix..".json"
+end
+function Store:readRecord(id)
+ local best=nil
+ for _,suffix in {"a","b"} do
+  local ok,r=pcall(function() return decodeRecord(self.device.read(self:recordPath(id,suffix)),id) end)
+  if ok and (not best or r.seq>best.seq) then best=r end
+ end
+ if best then self.records[id]=best end
+ return best and best.data or nil
+end
+local function equal(a,b)
+ if type(a)~=type(b) then return false end
+ if type(a)~="table" then return a==b end
+ for k,v in a do if not equal(v,b[k]) then return false end end
+ for k in b do if a[k]==nil then return false end end
+ return true
+end
+function Store:writeRecord(id,data)
+ local old=self.records[id]
+ if not old then self:readRecord(id);old=self.records[id] end
+ if old and equal(old.data,data) then return end
+ local seq=if old then old.seq+1 else 1
+ local raw=Http:JSONEncode({format="aether.record/2",id=id,seq=seq,data=data})
+ assert(#raw<=2097152,"Record exceeds size limit: "..id)
+ local path=self:recordPath(id,if seq%2==1 then "a" else "b")
+ self.device.write(path,raw)
+ local check=self.device.read(path)
+ assert(check==raw,"Read-back failed: "..id)
+ local verified=decodeRecord(check,id)
+ self.records[id]=verified
+end
+function Store:readLegacy()
  local best,seq=nil,0
  for _,suffix in {"a","b"} do
-  local ok,bank,n=pcall(function()
-   return decodeSlot(self.device.read(self.devicePrefix.."_"..suffix..".json"))
-  end)
+  local ok,bank,n=pcall(function() return decodeSlot(self.device.read(self.devicePrefix.."_"..suffix..".json")) end)
   if ok and n>seq then best=bank;seq=n end
  end
- if not best then return nil end
- self.deviceSequence=seq
  return best
 end
+function Store:readDevice()
+ self.records={}
+ local manifest=self:readRecord("manifest")
+ local settings=self:readRecord("settings")
+ if not manifest and not settings then
+  local legacy=self:readLegacy()
+  return legacy,legacy~=nil
+ end
+ local b=S.blank()
+ if settings then b.settings=settings.settings or {};b.keybinds=settings.keybinds or {} end
+ local assets=self:readRecord("assets")
+ if assets then b.assets=assets end
+ if manifest then
+  b.configMeta=manifest.meta
+  if type(manifest.names)=="table" then
+   for i,n in manifest.names do
+    if type(i)=="number" and i<=40 and type(n)=="string" and #n<=48 then
+     local p=self:readRecord(recordId("p_",n))
+     if p and type(p.settings)=="table" then b.profiles[n]=p.settings;b.profileBinds[n]=p.keybinds end
+    end
+   end
+  end
+ end
+ return S.bank(b),false
+end
 function Store:saveDevice()
- self.lastWrite=os.clock()
+ if self.saving then return false end
+ self.saving=true;self.lastWrite=os.clock()
  local serial=self.serial
  local ok,err=pcall(function()
-  local bank=S.bank(self.app.bank)
-  local seq=self.deviceSequence+1
-  local raw=Http:JSONEncode({format="aether.device/1",seq=seq,data=bank})
-  assert(#raw<=115000,"Bank exceeds device limit; export or remove assets")
-  local suffix=if seq%2==1 then "a" else "b"
-  local path=self.devicePrefix.."_"..suffix..".json"
-  self.device.write(path,raw)
-  local verified=self.device.read(path)
-  assert(verified==raw,"Device write verification failed")
-  local _,actual=decodeSlot(verified)
-  assert(actual==seq,"Device sequence mismatch")
-  self.deviceSequence=seq
+  local b=S.bank(self.app.bank)
+  self:writeRecord("settings",{settings=b.settings,keybinds=b.keybinds})
+  self:writeRecord("assets",b.assets)
+  local names={}
+  for n,p in b.profiles do
+   self:writeRecord(recordId("p_",n),{settings=p,keybinds=b.profileBinds[n] or b.keybinds})
+   table.insert(names,n)
+  end
+  table.sort(names)
+  self:writeRecord("manifest",{names=names,meta=b.configMeta})
  end)
- if not ok then self.status="Device save failed · "..tostring(err);self.dirty=true;self:cacheBank();return false end
+ self.saving=false
+ if not ok then self.status="Config V2 save failed · "..tostring(err);self.dirty=true;self.retryAt=os.clock()+math.min(30,2^(self.failures or 0));self.failures=(self.failures or 0)+1;return false end
+ self.failures=0;self.retryAt=nil
  if self.serial==serial then self.dirty=false;self.dirtySince=nil end
- self:cacheBank()
- self.status="Saved on device · verified #"..tostring(self.deviceSequence)
+ self.status="Config V2 · saved and verified"
  return true
+end
+function Store:applyBank(bank)
+ local selected=bank.configMeta and bank.configMeta.autoLoad
+ if selected and selected~="" and bank.profiles[selected] then
+  bank.settings=S.copy(bank.profiles[selected])
+  if bank.profileBinds[selected] then bank.keybinds=S.copy(bank.profileBinds[selected]) end
+  self.app.configSelection=selected;self.app.configName=selected
+ end
+ self.app:restore(bank)
+end
+function Store:selectAutoLoad(name)
+ local b=S.copy(self.app.bank)
+ assert(name=="" or b.profiles[name],"Select a saved profile")
+ b.configMeta.autoLoad=name
+ self.app:library(b)
+ return self:save()
+end
+function Store:profile(op,n,newName)
+ local a=self.app;local b=S.copy(a.bank)
+ if op=="create" or op=="rename" or op=="duplicate" then
+  assert(type(newName)=="string" and #newName>0 and #newName<=48 and not newName:find("%c") and not newName:match("^@") and newName:match("%S"),"Invalid profile name")
+  assert(not b.profiles[newName],"Profile already exists")
+ end
+ if op~="create" then assert(n and b.profiles[n],"Select a saved profile") end
+ if op=="load" then
+  if b.profileBinds[n] then b.keybinds=S.copy(b.profileBinds[n]) end
+  b.settings=S.copy(b.profiles[n]);a:restore(b);a:dirty()
+ elseif op=="update" or op=="create" then
+  local target=if op=="create" then newName else n
+  if op=="create" then local count=0;for _ in b.profiles do count+=1 end;assert(count<40,"Profile limit reached") end
+  b.profiles[target]=S.copy(a.s);b.profileBinds[target]=S.copy(b.keybinds);a:library(b);n=target
+ elseif op=="rename" or op=="duplicate" then
+  if op=="duplicate" then local count=0;for _ in b.profiles do count+=1 end;assert(count<40,"Profile limit reached") end
+  b.profiles[newName]=S.copy(b.profiles[n]);b.profileBinds[newName]=S.copy(b.profileBinds[n] or b.keybinds)
+  if op=="rename" then
+   b.profiles[n]=nil;b.profileBinds[n]=nil
+   if b.configMeta.autoLoad==n then b.configMeta.autoLoad=newName end
+  end
+  a:library(b);n=newName
+ elseif op=="delete" then
+  b.profiles[n]=nil;b.profileBinds[n]=nil
+  if b.configMeta.autoLoad==n then b.configMeta.autoLoad="" end
+  a:library(b);n=nil
+ else error("Unknown profile operation") end
+ a.configSelection=n;a.configName=n or ""
+ return self:save()
 end
 function Store.new(app,scope)
  local self=setmetatable({app=app,revision=0,serial=0,dirty=false,id=0,lastEdit=0,lastWrite=-100,status="Local session · JSON available",ready=false},Store)
  local player=game:GetService("Players").LocalPlayer
- self.device=deviceAdapter();self.deviceSequence=0;self.devicePrefix="AETHER_config_"..tostring(player.UserId)
+ self.device=deviceAdapter();self.records={};self.devicePrefix="AETHER_config_"..tostring(player.UserId)
  local pg=player:WaitForChild("PlayerGui")
  local cache=pg:FindFirstChild("AETHER_SessionBank")
  if not cache then cache=Instance.new("StringValue");cache.Name="AETHER_SessionBank";cache.Parent=pg end
  self.cache=cache
- if cache:IsA("StringValue") and cache.Value~="" then
-  local ok,bank=pcall(function() return S.bank(Http:JSONDecode(cache.Value)) end)
-  if ok then app:restore(bank);self.status="Local session restored" end
- end
  if self.device then
-  local bank=self:readDevice()
-  if bank then app:restore(bank);self:cacheBank();self.status="Restored from device · #"..tostring(self.deviceSequence)
-  else self.status="Device storage available · no valid saved bank" end
+  local bank,migrated=self:readDevice()
+  if bank then
+   self:applyBank(bank);self.status="Config V2 · restored"
+   if migrated then self.dirty=true;self.dirtySince=os.clock();self:saveDevice() end
+  else self.status="Config V2 · new local settings" end
   self.ready=true
   return self
+ end
+ if cache:IsA("StringValue") and cache.Value~="" then
+  local ok,bank=pcall(function() return S.bank(Http:JSONDecode(cache.Value)) end)
+  if ok then self:applyBank(bank);self.status="Local session restored" end
  end
  local function attach(r)
   if self.remote or r.Name~="AetherFullStoreV1" or not r:IsA("RemoteEvent") then return end;self.remote=r
@@ -72,7 +185,7 @@ function Store.new(app,scope)
    local p=self.pending;if not p or id~=p.id then return end;self.pending=nil;self.status=msg
    if not ok then if msg=="Revision conflict · reload or export" or p.op=="read" then self.ready=false end;app:log("Store",msg);return end
    self.revision=rev;if p.op=="read" then local good,bank=pcall(function() return S.bank(Http:JSONDecode(body)) end);if not good then self.status="Unreadable bank · local edits retained";return end
-    if p.serial==self.serial and (p.force or not self.dirty) then app:restore(bank);self.dirty=false;self:cacheBank() end;self.ready=true
+    if p.serial==self.serial and (p.force or not self.dirty) then self:applyBank(bank);self.dirty=false;self:cacheBank() end;self.ready=true
    elseif self.serial==p.serial then self.dirty=false end;app:log("Store",msg)
   end);self:read(false)
  end
@@ -96,13 +209,13 @@ function Store:read(force)
  if self.device then
   local bank=self:readDevice()
   if not bank then self.status="No valid device bank · current settings retained";return false end
-  self.app:restore(bank);self.dirty=false;self.dirtySince=nil;self:cacheBank()
-  self.status="Restored from device · #"..tostring(self.deviceSequence);return true
+  self:applyBank(bank);self.dirty=false;self.dirtySince=nil
+  self.status="Config V2 · restored";return true
  end
  if self.remote then return self:request("read",nil,force) end
  if force and self.cache and self.cache:IsA("StringValue") and self.cache.Value~="" then
   local ok,bank=pcall(function() return S.bank(Http:JSONDecode(self.cache.Value)) end)
-  if ok then self.app:restore(bank);self.status="Session bank restored";return true end
+  if ok then self:applyBank(bank);self.status="Session bank restored";return true end
  end
  self.status="No saved session bank";return false
 end
@@ -113,7 +226,7 @@ function Store:save()
 end
 function Store:tick(now)
  if self.device then
-  if self.dirty and now-self.lastWrite>=.5 and (now-self.lastEdit>=.35 or (self.dirtySince and now-self.dirtySince>=2)) then self:saveDevice() end
+  if self.dirty and not self.saving and now>=(self.retryAt or 0) and now-self.lastWrite>=.25 and (now-self.lastEdit>=.2 or (self.dirtySince and now-self.dirtySince>=1)) then self:saveDevice() end
   return
  end
  if self.pending and now-self.pending.start>18 then self.pending=nil;self.ready=false;self.status="Store timeout · reload or export" end

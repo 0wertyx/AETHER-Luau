@@ -770,76 +770,55 @@ local function visualsHub(a,kind,ui)
 end
 local function configs(ui,a)
  local selected=a.configSelection
- local current=a.bank.profiles
  local status=ui:note("",38)
  ui:watch(function() status.Text=a.store.status end)
- ui:title("CONFIG MANAGER")
- ui:note("Save HUD, cosmetics, and Volleyball module switches and modes together in each profile.",46)
- local list=names(current)
+ ui:title("CONFIG MANAGER V2")
+ local list=names(a.bank.profiles)
  if #list==0 then ui:note("No configurations yet. Enter a name and save.",28)
- else ui:chips(list,function(n) a.configSelection=n;a.configName=n;a.confirmDelete=nil;ui:open("Profiles") end,2,function() return selected or "" end) end
+ else ui:chips(list,function(n) a.configSelection=n;a.configName=n;a.confirmDelete=nil;ui:open("Profiles") end,2,function() return a.configSelection or "" end) end
  local input=ui:box("Config name",a.configName or selected or "My setup",32)
- ui.page:on(input:GetPropertyChangedSignal("Text"),function() a.configName=input.Text end)
- local function validName()
+ local function act(op)
+  if op=="delete" and a.confirmDelete~=selected then a.confirmDelete=selected;ui:message("Click Delete again");return end
+  a.confirmDelete=nil
   local n=input.Text:match("^%s*(.-)%s*$")
-  assert(#n>0 and #n<=48 and not n:match("^@") and not n:find("%c"),"Enter a valid config name")
-  return n
+  local ok,err=pcall(function() a.store:profile(op,selected,n) end)
+  if ok then ui:open("Profiles");ui:message(a.store.status) else ui:message(tostring(err)) end
  end
- local function commit(bank,n,message)
-  a:library(bank);a.configSelection=n;a.configName=n or ""
-  a.store:save();ui:open("Profiles");ui:message(message.." · "..a.store.status)
- end
- ui:chips({"Save new","Load","Update selected"},function(op)
-  local draft=S.copy(a.bank)
-  if op=="Load" then
-   assert(selected and current[selected],"Select a saved config")
-   a:replace(S.copy(current[selected]));a.store:save();ui:message("Loaded "..selected)
-  elseif op=="Update selected" then
-   assert(selected and current[selected],"Select a saved config")
-   draft.profiles[selected]=S.settings(a.s);commit(draft,selected,"Updated "..selected)
-  else
-   local n=validName();assert(not current[n],"Name exists; use Update selected")
-   draft.profiles[n]=S.settings(a.s);commit(draft,n,"Saved "..n)
-  end
- end,3)
- ui:chips({"Rename","Duplicate","Delete"},function(op)
-  assert(selected and current[selected],"Select a saved config")
-  local draft=S.copy(a.bank)
-  if op=="Delete" then
-   if a.confirmDelete~=selected then a.confirmDelete=selected;ui:message("Click Delete again to remove "..selected);return end
-   a.confirmDelete=nil;draft.profiles[selected]=nil;commit(draft,nil,"Deleted "..selected)
-  else
-   local n=validName();assert(not current[n],"Name already exists")
-   draft.profiles[n]=S.copy(current[selected]);if op=="Rename" then draft.profiles[selected]=nil end
-   commit(draft,n,"Saved "..n)
-  end
- end,3)
+ ui:chips({"Save new","Load","Update selected"},function(op) act(({["Save new"]="create",Load="load",["Update selected"]="update"})[op]) end,3)
+ ui:chips({"Rename","Duplicate","Delete"},function(op) act(op:lower()) end,3)
+ ui:title("AUTOLOAD")
+ local auto=ui:note("",32)
+ ui:watch(function() local n=a.bank.configMeta.autoLoad;auto.Text=if n=="" then "AutoLoad: off" else "AutoLoad: "..n end)
+ ui:chips({"Use selected","Disable AutoLoad"},function(op)
+  local ok,err=pcall(function() assert(op~="Use selected" or a.configSelection,"Select a profile");a.store:selectAutoLoad(if op=="Use selected" then a.configSelection else "") end)
+  ui:message(if ok then a.store.status else tostring(err));ui:sync()
+ end,2)
  ui:title("STORAGE")
- ui:note(if a.store.device then "Device storage: two alternating, validated JSON slots. Auto-save and restore on restart. Module preferences included." elseif a.store.remote then "Server storage available. Durable saving depends on the game's DataStore configuration." else "No device file API. Session only; use JSON backup to keep configs after exit.",62)
+ ui:note(if a.store.device then "Config V2: independent verified records and automatic saving." elseif a.store.remote then "Server storage (compatibility mode)." else "Session only; export JSON before exit.",48)
  ui:chips({"Save now","Reload bank"},function(op) if op=="Save now" then a.store:save() else a.store:read(true) end;ui:message(a.store.status);if not ui.page.dead then ui:sync() end end,2)
+ ui:chips({"Reset config node positions"},function()
+  local b=S.copy(a.bank);b.configMeta.positions={};a:library(b);a.store:save();ui:sync()
+ end,1)
  ui:chips({if a.showConfigJSON then "Hide JSON tools" else "Advanced / JSON backup"},function() a.showConfigJSON=not a.showConfigJSON;ui:open("Profiles") end,1)
  if a.showConfigJSON then
   local transfer=ui:box("JSON backup",a.transfer or "",100)
   ui.page:on(transfer.FocusLost,function() a.transfer=transfer.Text end)
   ui:chips({"Export bank","Import bank"},function(op)
-   if op=="Export bank" then
-    a.transfer=Http:JSONEncode({format="aether.bank/1",data=a.bank});transfer.Text=a.transfer;transfer:CaptureFocus();transfer.CursorPosition=#transfer.Text+1;transfer.SelectionStart=1
-   else
-    assert(#transfer.Text<=110100,"Import too large")
-    local v=Http:JSONDecode(transfer.Text)
-    assert(type(v)=="table" and (v.format=="aether.bank/1" or v.format=="aether.device/1") and type(v.data)=="table","Invalid bank format")
-    local bank=S.bank(v.data)
-    local changed=0
-    for k,value in bank.settings do
-     if type(value)~="table" and a.s[k]~=value then changed+=1 end
+   local ok,err=pcall(function()
+    if op=="Export bank" then
+     a.transfer=Http:JSONEncode({format="aether.bank/2",data=S.bank(a.bank)});transfer.Text=a.transfer;transfer:CaptureFocus();transfer.CursorPosition=#transfer.Text+1;transfer.SelectionStart=1
+    else
+     assert(#transfer.Text<=2097152,"Import too large")
+     local v=Http:JSONDecode(transfer.Text)
+     assert(type(v)=="table" and (v.format=="aether.bank/1" or v.format=="aether.bank/2" or v.format=="aether.device/1") and type(v.data)=="table","Invalid bank format")
+     a:restore(S.bank(v.data));a:dirty();a.store:save()
     end
-    a:restore(bank);a:dirty()
-    local saved=a.store:save()
-    ui:message("Bank imported · "..tostring(changed).." scalar settings changed · "..(saved and "save accepted" or "save failed").." · "..a.store.status)
-   end
+   end)
+   ui:message(if ok then a.store.status else tostring(err))
   end,2)
  end
 end
+
 local function airControls(ui,a)
   ui:title("AIR REDIRECTION")
   ui:control("airControl");ui:control("airControlStrength");ui:control("airControlSpeed");ui:control("airTiltAngle");ui:control("bunnyHop")

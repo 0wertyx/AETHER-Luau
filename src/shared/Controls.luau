@@ -789,6 +789,104 @@ function UI.new(app,gui,scope)
  end
  self.homeButton=U.button(self.modeBar,"HOME");self.homeButton.Position=UDim2.new(.8,2,0,3);self.homeButton.Size=UDim2.new(.2,-6,1,-6);self.homeButton.ZIndex=13;self.homeButton.TextSize=10
  scope:on(self.homeButton.Activated,function() self:resetWorkspace(Input:IsKeyDown(Enum.KeyCode.LeftShift) or Input:IsKeyDown(Enum.KeyCode.RightShift)) end)
+ -- Config nodes are direct children of the panel, never children of the scaled workspace.
+ local cfgLayer=U.frame(self.panel,"ConfigOverlay",UDim2.fromOffset(0,0),UDim2.fromScale(1,1),nil,1)
+ cfgLayer.ZIndex=24;cfgLayer.Active=false
+ self.configNodes={};local expanded=false
+ local defs={{"Root","CONFIG",132,30,.5,.20},{"Profiles","PROFILES",138,110,.30,.36},{"AutoLoad","AUTOLOAD",138,110,.50,.36},{"Storage","STORAGE",138,110,.70,.36}}
+ local wires={}
+ local function placeNode(id,frame,point)
+  local size=self.panel.AbsoluteSize
+  local w,h=frame.Size.X.Offset,frame.Size.Y.Offset
+  local x=math.clamp(point.x*size.X,w*.5,math.max(w*.5,size.X-w*.5))
+  local y=math.clamp(point.y*size.Y,h*.5,math.max(h*.5,size.Y-h*.5))
+  frame.Position=UDim2.fromOffset(x,y)
+ end
+ local function links()
+  local root=self.configNodes.Root
+  if not root then return end
+  local a=Vector2.new(root.Position.X.Offset,root.Position.Y.Offset+root.Size.Y.Offset*.5)
+  for id,line in wires do
+   local n=self.configNodes[id];local b=Vector2.new(n.Position.X.Offset,n.Position.Y.Offset-n.Size.Y.Offset*.5)
+   local delta=b-a;local mid=(a+b)*.5
+   line.Position=UDim2.fromOffset(mid.X,mid.Y);line.Size=UDim2.fromOffset(delta.Magnitude,1);line.Rotation=math.deg(math.atan2(delta.Y,delta.X))
+   line.Visible=expanded
+  end
+ end
+ local function act(fn)
+  local ok,err=pcall(fn)
+  self:message(if ok then self.app.store.status else tostring(err))
+  self:sync()
+ end
+ local function btn(parent,label,y,fn)
+  local b=U.button(parent,label);b.Position=UDim2.fromOffset(6,y);b.Size=UDim2.new(1,-12,0,20);b.ZIndex=27;b.TextSize=10
+  scope:on(b.Activated,fn);return b
+ end
+ for _,d in defs do
+  local id,title,w,h=d[1],d[2],d[3],d[4]
+  local frame=U.frame(cfgLayer,"Config"..id,nil,UDim2.fromOffset(w,h),bg,.18)
+  frame.AnchorPoint=Vector2.new(.5,.5);frame.ZIndex=25;frame.Active=true;U.corner(frame,10)
+  self.configNodes[id]=frame
+  if id~="Root" then
+   local line=U.frame(cfgLayer,"ConfigLink"..id,nil,UDim2.fromOffset(1,1),Color3.fromRGB(166,138,255),.32)
+   line.AnchorPoint=Vector2.new(.5,.5);line.ZIndex=24;line.Active=false;wires[id]=line
+  end
+  local header=U.label(frame,title,10,UDim2.fromOffset(7,0),UDim2.new(1,-14,0,24))
+  header.ZIndex=26;header.Active=true
+  if id=="Root" then header.Size=UDim2.new(1,-34,1,0) end
+  scope:on(header.InputBegan,function(i)
+   if not self.app.store then return end
+   local start=Vector2.new(frame.Position.X.Offset,frame.Position.Y.Offset)
+   self:begin(i,function(pos,origin)
+    local sz=self.panel.AbsoluteSize;local next=start+pos-origin
+    placeNode(id,frame,{x=next.X/math.max(1,sz.X),y=next.Y/math.max(1,sz.Y)});links()
+   end,start)
+   if self.drag then self.drag.finish=function()
+    local sz=self.panel.AbsoluteSize;local b=S.copy(self.app.bank)
+    b.configMeta.positions[id]={x=frame.Position.X.Offset/math.max(1,sz.X),y=frame.Position.Y.Offset/math.max(1,sz.Y)}
+    self.app:library(b);self.app.store:save()
+   end end
+  end)
+  if id=="Root" then
+   local toggle=U.button(frame,"+");toggle.Position=UDim2.new(1,-27,0,3);toggle.Size=UDim2.fromOffset(24,24);toggle.ZIndex=27
+   scope:on(toggle.Activated,function() expanded=not expanded;toggle.Text=if expanded then "−" else "+";self:sync() end)
+  elseif id=="Profiles" then
+   self.cfgProfile=btn(frame,"Select profile",25,function()
+    local names={};for n in self.app.bank.profiles do table.insert(names,n) end;table.sort(names)
+    if #names==0 then self:open("Profiles");return end
+    local index=table.find(names,self.app.configSelection) or 0
+    self.app.configSelection=names[index%#names+1];self.app.configName=self.app.configSelection;self:sync()
+   end)
+   btn(frame,"Load",49,function() act(function() self.app.store:profile("load",self.app.configSelection) end) end)
+   btn(frame,"Manage profiles",73,function() self:open("Profiles") end)
+  elseif id=="AutoLoad" then
+   self.cfgAuto=btn(frame,"AutoLoad: off",25,function() act(function()
+    local a=self.app;local n=a.bank.configMeta.autoLoad
+    assert(n~="" or a.configSelection,"Select a profile first")
+    a.store:selectAutoLoad(if n~="" then "" else a.configSelection)
+   end) end)
+   btn(frame,"Use selected",49,function() act(function() assert(self.app.configSelection,"Select a profile first");self.app.store:selectAutoLoad(self.app.configSelection) end) end)
+   btn(frame,"Disable",73,function() act(function() self.app.store:selectAutoLoad("") end) end)
+  else
+   btn(frame,"Save now",25,function() act(function() self.app.store:save() end) end)
+   btn(frame,"Reload",49,function() act(function() self.app.store:read(true) end) end)
+   btn(frame,"Backup / JSON",73,function() self.app.showConfigJSON=true;self:open("Profiles") end)
+  end
+ end
+ function self:syncConfigOverlay()
+  local bank=self.app.bank
+  if not bank or not bank.configMeta then return end
+  for _,d in defs do
+   local id=d[1];local frame=self.configNodes[id];frame.Visible=id=="Root" or expanded
+   if not self.drag then placeNode(id,frame,bank.configMeta.positions[id] or {x=d[5],y=d[6]}) end
+   glassSurface(frame,self.app.s,"Page")
+  end
+  self.cfgProfile.Text=self.app.configSelection or "Select profile"
+  self.cfgAuto.Text=if bank.configMeta.autoLoad=="" then "AutoLoad: off" else "AutoLoad: on"
+  links()
+ end
+ scope:on(self.panel:GetPropertyChangedSignal("AbsoluteSize"),function() self:syncConfigOverlay() end)
+ self:syncConfigOverlay()
  local function inside(obj,pos)
   if not obj or not obj.Visible then return false end
   local a,b=obj.AbsolutePosition,obj.AbsoluteSize
@@ -796,6 +894,7 @@ function UI.new(app,gui,scope)
  end
  -- Only two consecutive, nearby background activations close the hub.
  local function isBackground(pos)
+  for _,frame in self.configNodes do if inside(frame,pos) then return false end end
   for _,obj in {self.header,self.modeBar,self.navGlass,self.nav,self.search,self.contentGlass,self.pageBox,self.searchResults,self.status,self.rootDrag,self.pageDrag,self.layoutMove,self.layoutResize,self.layoutDone,self.appearancePanel,self.stylePreview} do
    if inside(obj,pos) then return false end
   end
@@ -1453,6 +1552,7 @@ function UI.new(app,gui,scope)
   if i.UserInputType~=Enum.UserInputType.MouseWheel or self.drag or pan then return end
   local ctrl=Input:IsKeyDown(Enum.KeyCode.LeftControl) or Input:IsKeyDown(Enum.KeyCode.RightControl)
   local pos=Input:GetMouseLocation()
+  for _,frame in self.configNodes do if inside(frame,pos) then return end end
   if not ctrl then
    for _,obj in {self.pageBox,self.searchResults,self.search,self.header,self.modeBar,self.navGlass,self.contentGlass,self.rootDrag,self.pageDrag,self.appearancePanel,self.stylePreview} do if inside(obj,pos) then return end end
    for _,r in self.branchCards do if inside(r.frame,pos) then return end end
@@ -1987,7 +2087,7 @@ function UI:note(str,h) local f=self:row(h or 36,"Note");f.BackgroundTransparenc
 function UI:watch(fn) table.insert(self.syncs,fn);fn() end
 function UI:sync()
  if not self.panel.Parent then return end
- self:applyAFKTheme();self:applyQuickTheme()
+ self:applyAFKTheme();self:applyQuickTheme();self:syncConfigOverlay()
  local st=self.app.s
  if self.displayLanguage~=st.language then
   self.displayLanguage=st.language;self.themeDirty=true
