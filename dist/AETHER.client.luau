@@ -7425,7 +7425,7 @@ toggle("VolleyballState","vbEdgeGuard","Edge guard",true)
 choice("VolleyballState","vbShotMode","Shot mode","Auto",{"Auto","Spike","Set","Serve"})
 toggle("VolleyballState","korutoLivePreview","Draw live aim preview",false)
 toggle("VolleyballState","korutoDurationOverride","Draw duration (local test)",false)
-range("VolleyballState","korutoDurationMs","Draw hold time (ms)",2000,1250,3000)
+range("VolleyballState","korutoDurationMs","Draw hold time (ms)",2000,1250,10000)
 range("VolleyballState","korutoAimSmooth","Aim response (ms)",180,40,600)
 range("VolleyballState","korutoAimSpeed","Aim speed (deg/s)",240,30,720)
 range("VolleyballState","korutoAimAccel","Aim acceleration (deg/s²)",900,100,3000)
@@ -13507,7 +13507,7 @@ do
             return
         end
         if not resolve() then return end
-        local wanted=math.clamp(app.s.korutoDurationMs/1000,1.25,3)
+        local wanted=math.clamp(app.s.korutoDurationMs/1000,1.25,10)
         if metadata.HoldTime~=wanted then
             local ok=pcall(function() metadata.HoldTime=wanted end)
             if not ok or metadata.HoldTime~=wanted then

@@ -2843,7 +2843,7 @@ do
             return
         end
         if not resolve() then return end
-        local wanted=math.clamp(app.s.korutoDurationMs/1000,1.25,3)
+        local wanted=math.clamp(app.s.korutoDurationMs/1000,1.25,10)
         if metadata.HoldTime~=wanted then
             local ok=pcall(function() metadata.HoldTime=wanted end)
             if not ok or metadata.HoldTime~=wanted then
