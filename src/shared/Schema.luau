@@ -87,7 +87,7 @@ range("VolleyballState","vbPingMs","Manual visual delay (ms)",80,0,500)
 choice("VolleyballState","vbCameraAim","Camera aim","Off",{"Free zone","Court center","Off"})
 choice("VolleyballState","vbTiltAim","Tilt aim","Correct edges",{"Correct edges","Aim center","Aim left","Aim right","Free zone"})
 -- Decimal module options use the same JSON/profile pipeline as toggles.
-def("VolleyballState","vbBallFactor","Ball size factor","real",2,1,math.huge)
+def("VolleyballState","vbBallFactor","Ball preview scale","real",2,1,20)
 def("VolleyballState","vbTiltScale","Curve input strength","real",1,0,1)
 S.vbMultiplierNames={"BlockPower","BumpPower","DashPower","DiveSpeed","DrawPower","JumpPower","ServePower","SetPower","Speed"}
 for _,name in S.vbMultiplierNames do

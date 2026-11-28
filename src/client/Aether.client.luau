@@ -1515,217 +1515,151 @@ do
 end
 
 
--- Local ball mesh radius experiment. Visual copy and guide never participate in queries.
+-- Read-only ball bounds visualizer. Never resizes, hides, clones or modifies the game ball.
 do
     local vb=app.volleyball
     local rs=game:GetService("ReplicatedStorage")
     local tags=game:GetService("CollectionService")
     local exp={factor=2,enabled=false,show=true,status="Off",reconnects=0}
     vb.ballRadius=exp
-    local entry,folder
-    local searchAt=0
+    local selected,folder,anchor,actual,preview,queryBox
     local controller,controllerRetry=nil,0
-    local lastActive=nil
-    local lastFailure,lastFailureAt=nil,0
-    local phase="idle"
-    local function reportFailure(stage,err)
-        local message=stage..": "..tostring(err)
-        local now=os.clock()
-        if message~=lastFailure or now-lastFailureAt>=5 then
-            lastFailure=message;lastFailureAt=now
-            app:log("Ball bounds",message)
-            warn("[AETHER Ball bounds] "..message)
-        end
-        return message
-    end
+    local searchAt,nextAt,diagnosticAt=0,0,0
+    local lastActive,lastPrimary,lastParts,lastSize,lastFailure=nil,nil,nil,nil,nil
     local function clear()
-        local e=entry;entry=nil
-        if e and e.part.Parent then
-            pcall(function()
-                if e.part.Size==e.applied then e.part.Size=e.base end
-                if e.part.LocalTransparencyModifier==1 then e.part.LocalTransparencyModifier=e.ltm end
-            end)
-        end
-        if folder then folder:Destroy();folder=nil end
+        if folder then folder:Destroy() end
+        selected,folder,anchor,actual,preview,queryBox=nil,nil,nil,nil,nil,nil
+        lastPrimary,lastParts,lastSize=nil,nil,nil
     end
     local function reset(reason)
-        clear();searchAt=0;lastActive=nil;exp.enabled=false;exp.status=reason or "Off";lastFailure=nil
+        clear();searchAt=0;lastActive=nil;exp.enabled=false;exp.status=reason or "Off"
     end
-    local function resolvePart(model)
-        if not model or not model:IsA("Model") or not model.Name:match("^CLIENT_BALL_") or not model:IsDescendantOf(workspace) then return nil end
-        local p=model.PrimaryPart
-        if p and p:IsA("MeshPart") and p.CanQuery then return p end
-        local found
-        for _,child in model:GetChildren() do
-            if child:IsA("MeshPart") and child.CanQuery then
-                if found then return nil end
-                found=child
-            end
-        end
-        return found
-    end
-    local function resolveController()
+    local function resolveController(now)
         if controller and type(controller.ActiveBalls)=="table" then return controller end
-        local now=os.clock()
         if now<controllerRetry then return nil end
         controllerRetry=now+2
         local ok,c=pcall(function() return require(rs.Packages.Knit).GetController("BallController") end)
-        if ok and type(c)=="table" and type(c.ActiveBalls)=="table" then controller=c;return c end
-        return nil
+        if ok and type(c)=="table" and type(c.ActiveBalls)=="table" then controller=c end
+        return controller
     end
-    local function findPart()
-        local seen,models={},{}
-        local function add(obj)
-            if typeof(obj)~="Instance" then return end
-            if obj:IsA("BasePart") then obj=obj:FindFirstAncestorWhichIsA("Model") end
-            if obj and not seen[obj] then
-                seen[obj]=true
-                if resolvePart(obj) then table.insert(models,obj) end
+    local function findBall(now,active)
+        local candidates,seen={},{}
+        local function add(obj,id,source)
+            if typeof(obj)~="Instance" or not obj:IsDescendantOf(workspace) then return end
+            if not (obj:IsA("BasePart") or obj:IsA("Model")) then return end
+            if source~="controller" and obj:IsA("BasePart") then
+                local model=obj:FindFirstAncestorWhichIsA("Model")
+                if model and model.Name:match("^CLIENT_BALL_") then obj=model end
             end
+            if obj:IsA("Model") and not obj:FindFirstChildWhichIsA("BasePart",true) then return end
+            local key=obj:GetAttribute("ServerId")
+            local matches=active~=nil and (tostring(key)==tostring(active) or tostring(id)==tostring(active) or obj.Name=="CLIENT_BALL_"..tostring(active))
+            local row=seen[obj]
+            if row then row.match=row.match or matches;return end
+            row={obj=obj,match=matches,source=source};seen[obj]=row;table.insert(candidates,row)
         end
-        local c=resolveController()
+        local c=resolveController(now)
         if c then
-            for _,state in pairs(c.ActiveBalls) do if type(state)=="table" then add(state.Ball) end end
-        end
-        for _,obj in tags:GetTagged("Ball") do add(obj) end
-        local active=rs:GetAttribute("ActiveBall")
-        local function matches(model)
-            return active~=nil and (model.Name=="CLIENT_BALL_"..tostring(active) or tostring(model:GetAttribute("ServerId"))==tostring(active))
-        end
-        for _,model in models do if matches(model) then return resolvePart(model) end end
-        if #models==0 or active~=nil then
-            for _,obj in workspace:GetDescendants() do
-                if obj.Name:match("^CLIENT_BALL_") then add(obj) end
+            for id,state in pairs(c.ActiveBalls) do
+                if type(state)=="table" then add(state.Ball,id,"controller") end
             end
         end
-        if active~=nil then
-            for _,model in models do if matches(model) then return resolvePart(model) end end
-            -- Do not bind a stale ball while the next round is loading.
-            return nil
+        local function choose()
+            local found,count=nil,0
+            for _,row in candidates do
+                if active==nil or row.match then found=row;count+=1 end
+            end
+            if count==1 then return found.obj,found.source end
+            return nil,if count>1 then "Ambiguous ball: "..count.." candidates" else "Waiting for active ball"
         end
-        if #models==1 then return resolvePart(models[1]) end
-        if entry then
-            for _,model in models do if resolvePart(model)==entry.part then return entry.part end end
+        local obj,source=choose()
+        if obj then return obj,source end
+        if #candidates>0 and active==nil then return nil,source end
+        for _,o in tags:GetTagged("Ball") do add(o,nil,"tag") end
+        obj,source=choose()
+        if obj then return obj,source end
+        for _,o in workspace:GetDescendants() do
+            if o.Name:match("^CLIENT_BALL_") then add(o,nil,"workspace") end
         end
-        return nil
+        return choose()
     end
-    local function nonInteractive(p)
-        p.Anchored=true;p.CanCollide=false;p.CanTouch=false;p.CanQuery=false;p.CastShadow=false
-        for _,tag in tags:GetTags(p) do tags:RemoveTag(p,tag) end
+    local function box(name,color,transparency)
+        local b=Instance.new("BoxHandleAdornment")
+        b.Name=name;b.Adornee=anchor;b.Color3=color;b.Transparency=transparency;b.AlwaysOnTop=false;b.Parent=folder
+        return b
     end
-    local function attach(p)
-        clear()
-        local base=p.Size
-        local oldArchivable=p.Archivable
-        p.Archivable=true
-        local ok,copy=pcall(function() return p:Clone() end)
-        p.Archivable=oldArchivable
-        if not ok or not copy then error("Ball visual copy unavailable") end
-        for _,child in copy:GetChildren() do
-            if not (child:IsA("SurfaceAppearance") or child:IsA("Decal") or child:IsA("Texture")) then child:Destroy() end
-        end
-        for _,obj in copy:GetDescendants() do
-            for _,tag in tags:GetTags(obj) do tags:RemoveTag(obj,tag) end
-        end
-        nonInteractive(copy);copy.Name="NormalBallVisual";copy.Size=base;copy.LocalTransparencyModifier=0
-        copy.CFrame=p.CFrame
-        folder=Instance.new("Folder");folder.Name="AETHER_BallHitboxPreview";folder.Parent=workspace
-        copy.Parent=folder
-        -- Adorn the queried part itself, not a separately sized physics part.
-        -- The box is its actual oriented bounding box, not the mesh collision hull.
-        local outline=Instance.new("SelectionBox")
-        outline.Name="ActualBallBounds";outline.Adornee=p
-        outline.Color3=Color3.fromRGB(185,125,255);outline.LineThickness=.025
-        outline.SurfaceTransparency=1;outline.Transparency=.05;outline.Parent=folder
-        local guide=Instance.new("SphereHandleAdornment")
-        guide.Name="ApproximateBallRadius";guide.Adornee=p
-        guide.Color3=outline.Color3;guide.Transparency=.94
-        guide.AlwaysOnTop=false;guide.Radius=base.X*.5;guide.Parent=folder
-        entry={part=p,base=base,applied=base,ltm=p.LocalTransparencyModifier,copy=copy,guide=guide,outline=outline}
+    local function attach(obj)
+        clear();selected=obj
+        folder=Instance.new("Folder");folder.Name="AETHER_BallBoundsPreview";folder.Parent=workspace
+        anchor=Instance.new("Part");anchor.Name="VisualAnchor";anchor.Size=Vector3.one;anchor.Anchored=true
+        anchor.CanCollide=false;anchor.CanTouch=false;anchor.CanQuery=false;anchor.CastShadow=false;anchor.Transparency=1;anchor.Parent=folder
+        actual=box("ModelBounds",Color3.fromRGB(183,130,255),.85)
+        preview=box("ScaledPreview",Color3.fromRGB(110,200,255),.94)
+        queryBox=box("PrimaryPartBounds",Color3.fromRGB(255,191,100),.90)
         exp.reconnects+=1
     end
     function vb:setBallRadiusFactor(value)
         assert(type(value)=="number" and value==value and value>=1 and value<math.huge,"Enter a finite number >= 1")
-        exp.factor=value
+        exp.factor=math.clamp(value,1,20)
     end
     function vb:toggleBallRadiusGuide() exp.show=not exp.show end
     function vb:toggleBallRadius()
         if exp.enabled then reset();return end
         if app.mode~="Game" then exp.status="Switch to Game mode";return end
-        exp.enabled=true;exp.status="Waiting for match ball";searchAt=0
+        exp.enabled=true;exp.status="Waiting for match ball";searchAt=0;nextAt=0
     end
     local oldReset=vb.reset
-    function vb:reset()
-        reset()
-        oldReset(self)
-    end
+    function vb:reset() reset();oldReset(self) end
+    local source="unknown"
     local function tick()
         if not exp.enabled then return end
         if app.stopping or not gui.Parent or app.mode~="Game" then reset("Off | left Game mode");return end
+        local now=os.clock()
+        if now<nextAt then return end;nextAt=now+1/30
         if player:GetAttribute("Gameplay_InGame")~=true then
-            if entry or folder then clear() end
-            searchAt=0;lastActive=nil;exp.status="Waiting for match | auto reconnect"
-            return
+            if selected then clear() end
+            searchAt=0;lastActive=nil;exp.status="Waiting for match | auto reconnect";return
         end
         local active=rs:GetAttribute("ActiveBall")
         if active~=lastActive then clear();lastActive=active;searchAt=0 end
-        if entry and (not entry.part:IsDescendantOf(workspace) or not entry.part.CanQuery or not folder or not folder.Parent or entry.copy.Parent~=folder or entry.guide.Parent~=folder or entry.outline.Parent~=folder) then
-            clear();searchAt=0
+        if selected and (not selected:IsDescendantOf(workspace) or not folder or not folder.Parent or not anchor or not anchor.Parent) then clear();searchAt=0 end
+        if now>=searchAt then
+            searchAt=now+(if selected then .6 else .35)
+            local obj,why=findBall(now,active)
+            if obj~=selected then clear();if obj then attach(obj) end end
+            if obj then source=why else exp.status=why;return end
         end
-        if os.clock()>=searchAt then
-            searchAt=os.clock()+(if entry then .5 else .25)
-            phase="Find active ball"
-            local p=findPart()
-            if entry and p~=entry.part then clear() end
-            phase="Create ball preview"
-            if p and not entry then attach(p) end
+        if not selected then return end
+        local cf,size,primary
+        if selected:IsA("Model") then
+            cf,size=selected:GetBoundingBox();primary=selected.PrimaryPart
+        else cf=selected.CFrame;size=selected.Size;primary=selected end
+        if size~=size or size.Magnitude<=0 or size.Magnitude>10000 then exp.status="Invalid model bounds";return end
+        anchor.CFrame=cf
+        actual.Size=size;actual.Visible=exp.show
+        preview.Size=size*exp.factor;preview.Visible=exp.show and exp.factor>1
+        queryBox.Visible=exp.show and primary~=nil
+        if primary then queryBox.Size=primary.Size;queryBox.CFrame=cf:ToObjectSpace(primary.CFrame) end
+        if now>=diagnosticAt or primary~=lastPrimary then
+            diagnosticAt=now+.5
+            local parts=0;local queryable=0
+            if selected:IsA("BasePart") then parts=1;queryable=if selected.CanQuery then 1 else 0
+            else
+                for _,o in selected:GetDescendants() do
+                    if o:IsA("BasePart") then parts+=1;if o.CanQuery then queryable+=1 end end
+                end
+            end
+            lastPrimary,lastParts,lastSize=primary,parts,size
+            exp.status=string.format("%s | %s | %d parts / %d queryable | %.2f x %.2f x %.2f studs | preview %.2fx",
+                source,if primary then primary.ClassName else selected.ClassName,parts,queryable,size.X,size.Y,size.Z,exp.factor)
         end
-        if not entry then exp.status="Waiting for active ball | auto reconnect";return end
-        local e=entry
-        local p=e.part
-        -- A game-side change to just one axis must not rebase the other,
-        -- already-expanded axes. Compare against the actual engine readback.
-        local observed=p.Size
-        if observed~=e.applied then
-            e.base=Vector3.new(
-                if math.abs(observed.X-e.applied.X)>.0001 then observed.X else e.base.X,
-                if math.abs(observed.Y-e.applied.Y)>.0001 then observed.Y else e.base.Y,
-                if math.abs(observed.Z-e.applied.Z)>.0001 then observed.Z else e.base.Z)
-        end
-        if p.LocalTransparencyModifier~=1 then e.ltm=p.LocalTransparencyModifier end
-        phase="Compute requested dimensions"
-        local target=e.base*exp.factor
-        if target.X>=math.huge or target.Y>=math.huge or target.Z>=math.huge then error("Size exceeds numeric range") end
-        -- Remember the engine readback so clamped dimensions never compound.
-        phase="Apply requested dimensions"
-        if e.requested~=target or p.Size~=e.applied then p.Size=target;e.requested=target end
-        e.applied=p.Size
-        phase="Update visual copy"
-        p.LocalTransparencyModifier=1
-        e.copy.Size=e.base;e.copy.CFrame=p.CFrame
-        e.copy.Transparency=p.Transparency;e.copy.Color=p.Color;e.copy.Material=p.Material
-        local size=e.applied
-        local round=math.abs(size.X-size.Y)<.01 and math.abs(size.X-size.Z)<.01
-        phase="Update guide"
-        local ok,err=pcall(function()
-            e.guide.Radius=math.min(size.X,size.Y,size.Z)*.5
-            e.guide.Visible=exp.show and round
-            e.outline.Visible=exp.show
-        end)
-        local detail=""
-        if not ok then
-            detail=" | Guide unavailable: "..reportFailure(phase,err)
-            pcall(function() e.guide.Visible=false;e.outline.Visible=false end)
-        end
-        local mismatch=(size-target).Magnitude>math.max(.01,target.Magnitude*1e-5)
-        if mismatch then detail=detail.." | Size limited by engine" end
-        exp.status=string.format("Requested %.5gx | actual XYZ %.4g / %.4g / %.4gx | bounds %.3f x %.3f x %.3f studs",exp.factor,size.X/e.base.X,size.Y/e.base.Y,size.Z/e.base.Z,size.X,size.Y,size.Z)..detail
     end
     scope:on(RunService.RenderStepped,function()
         local ok,err=pcall(tick)
         if not ok then
             clear();searchAt=os.clock()+.5
-            exp.status="Retrying | "..reportFailure(phase,err)
+            local msg=tostring(err);exp.status="Retrying | "..msg
+            if msg~=lastFailure then lastFailure=msg;app:log("Ball bounds",msg) end
         end
     end)
     scope:add(function() reset() end)
@@ -2789,7 +2723,7 @@ local function restoreModuleTick()
                 local current=spec[2](vb)==true
                 if current==want then pending[key]=nil;continue end
                 -- Game-changing modules require a compatible game and active match.
-                if want and (key=="vbBallRadius" or key=="vbRepeatTouch" or key=="vbAutoTilt" or key=="vbAutoSet" or key=="vbAutoSpike" or key=="vbAutoDive" or key=="vbAutoServe") and (not vb:available() or player:GetAttribute("Gameplay_InGame")~=true) then continue end
+                if want and (key=="vbRepeatTouch" or key=="vbAutoTilt" or key=="vbAutoSet" or key=="vbAutoSpike" or key=="vbAutoDive" or key=="vbAutoServe") and (not vb:available() or player:GetAttribute("Gameplay_InGame")~=true) then continue end
                 item.attempts+=1
                 local good,why=pcall(spec[3],vb)
                 if app.moduleGeneration~=generation then return end
