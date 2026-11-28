@@ -80,6 +80,7 @@ def build() -> str:
 
     client = CLIENT.read_text(encoding="utf-8").lstrip("\ufeff")
     client, count = CLIENT_BOOTSTRAP.subn(
+        'local ReplicatedStorage = game:GetService("ReplicatedStorage")\n'
         'local player = Players.LocalPlayer\n'
         'local function module(name)\n'
         '    return __aether_require(name)\n'
