@@ -1106,7 +1106,7 @@ function E.render(a,tab,ui)
    ui:title("DRAW DURATION / EXPERIMENT")
    ui:control("korutoDurationOverride");ui:control("korutoDurationMs")
    ui:note("Client duration only. Server may end Draw earlier. Disable to restore the original value.",43)
-   local durationStatus=ui:note("",35)
+   local durationStatus=ui:note("",90)
    ui:watch(function() durationStatus.Text=a.korutoDurationStatus or "Original duration" end)
    local durationElapsed=0
    ui.page:on(game:GetService("RunService").Heartbeat,function(dt)

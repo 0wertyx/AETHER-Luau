@@ -2829,7 +2829,14 @@ do
             assert(type(draw)=="table" and type(draw.HoldTime)=="number","Draw duration unavailable")
             return draw
         end)
-        if not ok then app.korutoDurationStatus="Waiting for Draw metadata";return false end
+        if not ok then
+            app.korutoDurationStatus="Draw metadata error: "..tostring(result)
+            if app.korutoDurationLastError~=tostring(result) then
+                app.korutoDurationLastError=tostring(result);app:log("Draw metadata",result)
+            end
+            return false
+        end
+        app.korutoDurationLastError=nil
         metadata=result;original=metadata.HoldTime
         return true
     end
