@@ -6777,6 +6777,68 @@ function E.render(a,tab,ui)
     pingElapsed+=dt
     if pingElapsed>=.5 then pingElapsed=0;if ui.opened then refreshPing() end end
    end)
+   ui:title("KORUTO / AIM TRAINER")
+   ui:note("Local training preview only. Choose a court target to test smooth aiming. The Draw ability's launch formula is not verified.",54)
+   ui:control("korutoAimSmooth");ui:control("korutoAimSpeed");ui:control("korutoAimAccel");ui:control("korutoAimDead")
+   do
+    local row=ui:row(230,"KorutoAimTrainer")
+    local court=U.frame(row,"PracticeCourt",UDim2.fromOffset(8,6),UDim2.new(1,-16,1,-12),Color3.fromRGB(34,26,53),.15)
+    U.corner(court,12);court.ClipsDescendants=true
+    local function shape(name,pos,size,color,alpha)
+     local f=U.frame(court,name,pos,size,color,alpha);f.AnchorPoint=Vector2.new(.5,.5);f.Active=false;f.Interactable=false;return f
+    end
+    for _,x in {.12,.88} do shape("Side",UDim2.fromScale(x,.5),UDim2.new(0,1,.84,0),Color3.new(1,1,1),.55) end
+    for _,y in {.08,.5,.92} do shape("CourtLine",UDim2.fromScale(.5,y),UDim2.new(.76,0,0,1),Color3.new(1,1,1),.55) end
+    local target=Vector2.new(.5,.23)
+    local marker=shape("Target",UDim2.fromScale(target.X,target.Y),UDim2.fromOffset(12,12),Color3.fromRGB(145,221,191),.1);U.corner(marker,8)
+    local aim=shape("Aim",UDim2.fromScale(.5,.3),UDim2.fromOffset(9,9),Color3.fromRGB(181,147,255),0);U.corner(aim,6)
+    local origin=shape("Origin",UDim2.fromScale(.5,.84),UDim2.fromOffset(8,8),Color3.new(1,1,1),.1);U.corner(origin,6)
+    local line=shape("Heading",UDim2.fromScale(.5,.55),UDim2.fromOffset(1,1),Color3.fromRGB(181,147,255),.18)
+    local hit=U.new("TextButton",{Name="PickTarget",Text="",Size=UDim2.fromScale(1,1),BackgroundTransparency=1,AutoButtonColor=false,ZIndex=10},court)
+    local angle,rate=0,0
+    local function pick(x,y)
+     target=Vector2.new(math.clamp(x,.14,.86),math.clamp(y,.1,.46))
+     marker.Position=UDim2.fromScale(target.X,target.Y)
+    end
+    ui.page:on(hit.InputBegan,function(input)
+     if input.UserInputType~=Enum.UserInputType.MouseButton1 and input.UserInputType~=Enum.UserInputType.Touch then return end
+     local size=court.AbsoluteSize
+     if size.X<1 or size.Y<1 then return end
+     local at=Vector2.new(input.Position.X,input.Position.Y)-court.AbsolutePosition
+     pick(at.X/size.X,at.Y/size.Y)
+    end)
+    ui:chips({"Left","Center","Right"},function(n) pick(if n=="Left" then .22 elseif n=="Right" then .78 else .5,.23) end,3)
+    local status=ui:note("",30)
+    ui.page:on(game:GetService("RunService").RenderStepped,function(dt)
+     if not ui.opened or not court.Parent then return end
+     local size=court.AbsoluteSize;if size.X<2 or size.Y<2 then return end
+     dt=math.clamp(dt,0,.1)
+     local st=a.s
+     local from=Vector2.new(size.X*.5,size.Y*.84)
+     local goal=Vector2.new(size.X*target.X,size.Y*target.Y)
+     local delta=goal-from
+     local desired=math.atan2(delta.X,-delta.Y)
+     local errorAngle=math.atan2(math.sin(desired-angle),math.cos(desired-angle))
+     local dead=math.rad(st.korutoAimDead/10)
+     local maxSpeed=math.rad(st.korutoAimSpeed)
+     local maxAccel=math.rad(st.korutoAimAccel)
+     local tau=math.max(.04,st.korutoAimSmooth/1000)
+     local desiredRate=if math.abs(errorAngle)<=dead then 0 else math.clamp(errorAngle/tau,-maxSpeed,maxSpeed)
+     local braking=math.sqrt(2*maxAccel*math.max(0,math.abs(errorAngle)-dead))
+     desiredRate=math.clamp(desiredRate,-braking,braking)
+     rate+=math.clamp(desiredRate-rate,-maxAccel*dt,maxAccel*dt)
+     local step=rate*dt
+     if step*errorAngle>0 and math.abs(step)>=math.abs(errorAngle) then angle=desired;rate=0 else angle+=step end
+     local remaining=math.atan2(math.sin(desired-angle),math.cos(desired-angle))
+     local endpoint=from+Vector2.new(math.sin(angle),-math.cos(angle))*delta.Magnitude
+     local midpoint=(from+endpoint)*.5
+     aim.Position=UDim2.fromOffset(endpoint.X,endpoint.Y)
+     line.Position=UDim2.fromOffset(midpoint.X,midpoint.Y)
+     line.Size=UDim2.fromOffset((endpoint-from).Magnitude,2)
+     line.Rotation=math.deg(math.atan2(endpoint.Y-from.Y,endpoint.X-from.X))
+     status.Text=string.format("Error %.1f°  |  speed %.0f°/s",math.abs(math.deg(remaining)),math.abs(math.deg(rate)))
+    end)
+   end
    ui:title("SHOT ARC / BETA")
    ui:chips({"Shot Arc"},function() vb:toggleShotArc();ui:sync() end,1,function() return if vb.shotArc.enabled then "Shot Arc" else "" end)
    ui:chips({"Auto","Spike","Set","Serve"},function(n) vb.shotArc.mode=n;ui:sync() end,2,function() return vb.shotArc.mode end)
@@ -7342,6 +7404,10 @@ toggle("VolleyballState","vbGroundPredict","Ground prediction",false)
 toggle("VolleyballState","vbAutoJump","Auto jump",true)
 toggle("VolleyballState","vbEdgeGuard","Edge guard",true)
 choice("VolleyballState","vbShotMode","Shot mode","Auto",{"Auto","Spike","Set","Serve"})
+range("VolleyballState","korutoAimSmooth","Aim response (ms)",180,40,600)
+range("VolleyballState","korutoAimSpeed","Aim speed (deg/s)",240,30,720)
+range("VolleyballState","korutoAimAccel","Aim acceleration (deg/s²)",900,100,3000)
+range("VolleyballState","korutoAimDead","Aim dead zone (tenths of a degree)",4,0,30)
 choice("VolleyballState","vbPingMode","Ping compensation","Auto",{"Off","Auto","Adaptive","Manual"})
 range("VolleyballState","vbPingMs","Manual visual delay (ms)",80,0,500)
 choice("VolleyballState","vbCameraAim","Camera aim","Off",{"Free zone","Court center","Off"})
