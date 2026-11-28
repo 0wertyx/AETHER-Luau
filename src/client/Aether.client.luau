@@ -2244,6 +2244,9 @@ do
     vb.shotArc=arc
     local controller,handlers,config,connection,styleController,specialController
     local learned,pending={},nil
+    local flight=nil
+    local rankings={}
+    arc.calibrationStatus="Waiting for observations"
     local folder,marker,caption
     local segments={}
     local nextAt,retryAt,filterAt,errorUntil=0,0,0,0
@@ -2343,7 +2346,7 @@ do
         table.clear(segments);marker=nil;caption=nil;lastDraw=nil;visibleCount=0
     end
     local function stop()
-        hide();pending=nil
+        hide();pending=nil;flight=nil
         if connection then connection:Disconnect();connection=nil end
         controller=nil;handlers=nil;config=nil;styleController=nil;specialController=nil;arc.enabled=false;arc.status="Off"
     end
@@ -2364,6 +2367,8 @@ do
         specialController=if ok2 then c2 else nil
         local svc=knit.GetService("BallService")
         connection=svc.BallTouched:Connect(function(who,id)
+            if flight and tostring(flight.id)==tostring(id) then flight=nil end
+            if pending and tostring(pending.id)==tostring(id) then pending=nil end
             if who~=player or not arc.enabled then return end
             local root=rootPart()
             if not root then return end
@@ -2395,7 +2400,7 @@ do
         local extra=if validVec(st.Acceleration,1000) then st.Acceleration else nil
         local jerk=if validVec(st.Jerk,600) then st.Jerk else Vector3.zero
         if not p.firstV then
-            p.firstV=v;p.firstAt=now
+            p.firstV=v;p.firstAt=now;p.firstPos=st.Ball.PrimaryPart.Position
         end
         -- Allow time for the post-action curve physics to appear.
         if elapsed<.11 then return end
@@ -2412,45 +2417,141 @@ do
         if not validVec(launch,1800) or flat(launch):Dot(p.forward)<1 then pending=nil;return end
         local record={velocity=localVec(launch,p.forward,p.right),power=p.power,
             acceleration=localVec(extra,p.forward,p.right),jerk=localVec(jerk,p.forward,p.right),
-            gm=gm,tilt=p.tilt*p.tiltPower,back=p.back*p.tiltPower}
+            gm=gm,gravity=g,tilt=p.tilt*p.tiltPower,back=p.back*p.tiltPower,observations={}}
         local history=learned[p.key]
-        if not history then history={};learned[p.key]=history end
+        if not history then
+            if U.count(learned)>=96 then
+                local victim,at=nil,math.huge
+                for key,rows in learned do if (rows.lastAt or 0)<at then victim=key;at=rows.lastAt or 0 end end
+                if victim then learned[victim]=nil;rankings[victim]=nil end
+            end
+            history={};learned[p.key]=history
+        end
+        history.lastAt=now
         table.insert(history,record)
-        if #history>12 then table.remove(history,1) end
+        if #history>24 then table.remove(history,1) end
+        rankings[p.key]=nil
+        flight={id=p.id,key=p.key,record=record,origin=p.firstPos,at=p.firstAt,scale=scale,
+            forward=p.forward,right=p.right,lastAt=0,lastVelocity=v,lastVelocityAt=now}
         pending=nil;lastDraw=nil
     end
-    -- Retain recent observations rather than replacing a calibration with the
-    -- last hit. Prefer nearby tilt values within the same style/action bin.
-    local function calibration(key,t,back,strength)
-        local history=learned[key]
-        if not history or #history==0 then return nil end
-        local weightSum=0
-        local m={velocity=Vector3.zero,acceleration=Vector3.zero,jerk=Vector3.zero,gm=0,tilt=0,back=0,count=#history}
-        local candidates={}
-        for _,r in history do
-            local powerDistance=math.abs(math.log(math.max(.001,r.power)/math.max(.001,strength)))
-            local distance=(r.tilt-t)^2+(r.back-back)^2+4*powerDistance^2
-            table.insert(candidates,{r=r,w=1/(.035+distance),powerDistance=powerDistance})
+    -- Observe only ordinary ball flight. Reject discontinuities and stop on a new contact.
+    local function observeFlight(now)
+        local q=flight
+        if not q then return end
+        if now-q.at>.65 then flight=nil;rankings[q.key]=nil;return end
+        if now-q.lastAt<.055 then return end
+        local st=stateFor(q.id)
+        local part=st and st.Ball and st.Ball.PrimaryPart
+        if not part or not q.origin or not validVec(st.Velocity,1800) then flight=nil;return end
+        local scale=rs:GetAttribute("GlobalTimeScale")
+        if type(scale)~="number" or scale~=scale or scale<=0 or scale>20 then scale=1 end
+        if math.abs(scale-q.scale)>.001 then flight=nil;return end
+        local dt=(now-q.lastVelocityAt)*q.scale
+        local r=q.record
+        local expected=(r.acceleration-Vector3.yAxis*(r.gravity*r.gm)).Magnitude+r.jerk.Magnitude
+        if (st.Velocity-q.lastVelocity).Magnitude>math.max(8,(expected+40)*dt*2) then flight=nil;return end
+        q.lastVelocity=st.Velocity;q.lastVelocityAt=now;q.lastAt=now
+        local t=(now-q.at)*q.scale
+        local displacement=localVec(part.Position-q.origin,q.forward,q.right)
+        if t>.055 and t<2 and validVec(displacement,1200) then
+            table.insert(r.observations,{t=t,p=displacement})
+            rankings[q.key]=nil
+            if #r.observations>=9 then flight=nil end
         end
-        table.sort(candidates,function(a,b) return a.w>b.w end)
-        local anchor=candidates[1].r.velocity
-        local nearest=candidates[1].powerDistance
-        if nearest>.18 then return nil end
-        local used=0
-        for _,item in candidates do
-            if item.powerDistance>math.min(.18,nearest+.07) then continue end
+    end
+    local methods={"Robust","Nearest","Recent","Broad","Tilt scaled","No jerk"}
+    local function estimate(history,t,back,strength,method,omit)
+        local candidates={}
+        for i,r in ipairs(history) do
+            if r==omit then continue end
+            local pd=math.abs(math.log(math.max(.001,r.power)/math.max(.001,strength)))
+            if pd>.20 then continue end
+            local distance=(r.tilt-t)^2+(r.back-back)^2+4*pd^2
+            table.insert(candidates,{r=r,d=distance,index=i})
+        end
+        if #candidates==0 then return nil end
+        table.sort(candidates,function(a,b) return a.d<b.d end)
+        local anchor=candidates[1].r
+        local m={velocity=Vector3.zero,acceleration=Vector3.zero,jerk=Vector3.zero,gm=0,tilt=0,back=0,count=0}
+        local sum=0
+        for i,item in ipairs(candidates) do
+            if method=="Nearest" and i>1 then break end
             local r=item.r
-            local residual=(r.velocity-anchor).Magnitude/math.max(10,anchor.Magnitude)
-            local w=item.w/(1+4*residual*residual)
-            weightSum+=w;used+=1
+            local w=1/((if method=="Broad" then .18 else .035)+item.d)
+            if method=="Recent" then w*=.8^(#history-item.index) end
+            if method=="Robust" or method=="Tilt scaled" or method=="No jerk" then
+                local residual=(r.velocity-anchor.velocity).Magnitude/math.max(10,anchor.velocity.Magnitude)
+                w/=1+4*residual*residual
+            end
             m.velocity+=r.velocity*w;m.acceleration+=r.acceleration*w;m.jerk+=r.jerk*w
             m.gm+=r.gm*w;m.tilt+=r.tilt*w;m.back+=r.back*w
+            sum+=w;m.count+=1
         end
-        if weightSum<=0 then return nil end
-        m.count=used
-        m.velocity/=weightSum;m.acceleration/=weightSum;m.jerk/=weightSum
-        m.gm/=weightSum;m.tilt/=weightSum;m.back/=weightSum
+        if sum<=0 then return nil end
+        m.velocity/=sum;m.acceleration/=sum;m.jerk/=sum;m.gm/=sum;m.tilt/=sum;m.back/=sum
+        if method=="Tilt scaled" then
+            local factor=1
+            if math.abs(m.tilt)>.08 and math.abs(t)>.08 then factor=math.clamp(t/m.tilt,.25,2.5)
+            elseif math.abs(m.back)>.08 and math.abs(back)>.08 then factor=math.clamp(back/m.back,.25,2.5) end
+            local function lateral(v) return Vector3.new(v.X*factor,v.Y,v.Z) end
+            m.velocity=lateral(m.velocity);m.acceleration=lateral(m.acceleration);m.jerk=lateral(m.jerk)
+        elseif method=="No jerk" then m.jerk=Vector3.zero end
         return m
+    end
+    local function validate(key,history)
+        if rankings[key] then return rankings[key] end
+        local ranked={}
+        local observedHits=0
+        for _,r in ipairs(history) do if #r.observations>=2 then observedHits+=1 end end
+        -- Leave each observed hit out of training to avoid scoring against itself.
+        if observedHits>=3 then
+            for _,method in methods do
+                local errorSum,count,hits=0,0,0
+                for _,r in ipairs(history) do
+                    if #r.observations<2 then continue end
+                    local m=estimate(history,r.tilt,r.back,r.power,method,r)
+                    if not m then continue end
+                    hits+=1
+                    local a=m.acceleration-Vector3.yAxis*(r.gravity*m.gm)
+                    for _,obs in ipairs(r.observations) do
+                        local t=obs.t
+                        local prediction=m.velocity*t+a*(.5*t*t)+m.jerk*(t*t*t/6)
+                        local error=(prediction-obs.p).Magnitude
+                        errorSum+=math.min(error,100)^2;count+=1
+                    end
+                end
+                if hits>=3 and count>=6 then
+                    table.insert(ranked,{method=method,error=math.sqrt(errorSum/count),hits=hits,count=count})
+                end
+            end
+            table.sort(ranked,function(a,b) return a.error<b.error end)
+        end
+        local result={ranked=ranked,observed=observedHits}
+        rankings[key]=result;return result
+    end
+    local function calibration(key,t,back,strength)
+        local history=learned[key]
+        if not history or #history==0 then arc.calibrationStatus="No matching style/action samples";return nil end
+        local result=validate(key,history)
+        if app.s.vbAdaptiveCalibration then
+            for _,entry in ipairs(result.ranked) do
+                local m=estimate(history,t,back,strength,entry.method)
+                if m then
+                    m.model=entry.method;m.error=entry.error
+                    arc.calibrationStatus=string.format("%s | held-out RMSE %.2f studs | %d hits / %d points",entry.method,entry.error,entry.hits,entry.count)
+                    return m
+                end
+            end
+        end
+        local m=estimate(history,t,back,strength,"Robust")
+        arc.calibrationStatus=string.format("Robust baseline | %d / 3 observed hits for validation",result.observed)
+        if m then m.model="Robust" end
+        return m
+    end
+    function vb:resetAdaptiveCalibration()
+        table.clear(learned);table.clear(rankings);pending=nil;flight=nil;lastDraw=nil
+        arc.calibrationStatus="Calibration reset"
     end
     local function makePart(name)
         local p=Instance.new("Part");p.Name=name;p.Anchored=true;p.CanCollide=false;p.CanTouch=false;p.CanQuery=false;p.CastShadow=false
@@ -2481,9 +2582,9 @@ do
         if app.stopping or not gui.Parent or app.mode~="Game" then stop();return end
         if now<errorUntil then return end
         if not connect() then arc.status="Waiting for game data";return end
-        sample(now)
+        sample(now);observeFlight(now)
         if now<nextAt then return end;nextAt=now+INTERVAL
-        if player:GetAttribute("Gameplay_InGame")~=true then invisible();pending=nil;arc.status="Waiting for match";return end
+        if player:GetAttribute("Gameplay_InGame")~=true then invisible();pending=nil;flight=nil;arc.status="Waiting for match";return end
         local root=rootPart()
         local st=stateFor(nil)
         if not root or not st or not st.Ball.PrimaryPart then invisible();arc.status="Waiting for active ball";return end
@@ -2501,16 +2602,11 @@ do
         local v,source
         local extra,jerk,gm=Vector3.zero,Vector3.zero,1
         if m then
-            local factor=1
-            if math.abs(m.tilt)>.08 and math.abs(t*tp)>.08 then factor=math.clamp((t*tp)/m.tilt,.25,2.5)
-            elseif math.abs(m.back)>.08 and math.abs(back*tp)>.08 then factor=math.clamp((back*tp)/m.back,.25,2.5) end
-            local vv=m.velocity
-            v=worldVec(Vector3.new(vv.X*factor,vv.Y,vv.Z),f,right)
-            local av=m.acceleration;local jv=m.jerk
-            extra=worldVec(Vector3.new(av.X*factor,av.Y,av.Z),f,right)
-            jerk=worldVec(Vector3.new(jv.X*factor,jv.Y,jv.Z),f,right)
+            v=worldVec(m.velocity,f,right)
+            extra=worldVec(m.acceleration,f,right)
+            jerk=worldVec(m.jerk,f,right)
             gm=m.gm
-            source="Learned "..tostring(m.count).." hits | power "..string.format("%.2f",strength)
+            source=(m.model or "Robust").." | "..tostring(m.count).." hits"
         elseif k=="Set" and bin(t)==0 and bin(back)==0 then
             local c=config.Ball.Set
             local range=c.VerticalVelocity

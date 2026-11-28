@@ -1185,12 +1185,17 @@ function E.render(a,tab,ui)
    ui:chips({"Shot Arc"},function() vb:toggleShotArc();ui:sync() end,1,function() return if vb.shotArc.enabled then "Shot Arc" else "" end)
    ui:chips({"Auto","Spike","Set","Serve"},function(n) vb.shotArc.mode=n;ui:sync() end,2,function() return vb.shotArc.mode end)
    ui:note("Preview of a hypothetical next contact, not the incoming ball. Learns velocity from your observed hits; uses current power and tilt stats. No server hit formula is available.",76)
+   ui:control("vbAdaptiveCalibration")
+   ui:note("Compares six prediction models on held-out observations. Corrects forecast only; no ball or input changes. Samples are session-local.",58)
+   local calibrationStatus=ui:note("",52)
+   ui:watch(function() calibrationStatus.Text=vb.shotArc.calibrationStatus or "Waiting for observations" end)
+   ui:chips({"Reset calibration"},function() vb:resetAdaptiveCalibration();ui:sync() end,1)
    local arcStatus=ui:note("",64)
    ui:watch(function() arcStatus.Text=vb.shotArc.status end)
    local arcRefresh=0
    ui.page:on(game:GetService("RunService").Heartbeat,function(dt)
     arcRefresh+=dt
-    if arcRefresh>=.25 then arcRefresh=0;if ui.opened then arcStatus.Text=vb.shotArc.status end end
+    if arcRefresh>=.25 then arcRefresh=0;if ui.opened then arcStatus.Text=vb.shotArc.status;calibrationStatus.Text=vb.shotArc.calibrationStatus or "Waiting for observations" end end
    end)
    ui:title("TRAJECTORY ESP / BETA")
    ui:note("Controller velocity when available; position sampling fallback. Green = IN, red = OUT, amber = obstacle or unknown court. Prediction stops at first contact; unreplicated curve effects remain estimates.",76)
