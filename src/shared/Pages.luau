@@ -1101,7 +1101,16 @@ function E.render(a,tab,ui)
     if pingElapsed>=.5 then pingElapsed=0;if ui.opened then refreshPing() end end
    end)
    ui:title("KORUTO / AIM TRAINER")
-   ui:note("Local training preview only. Choose a court target to test smooth aiming. The Draw ability's launch formula is not verified.",54)
+   ui:note("Live preview follows your own Draw aim. It displays only; it does not steer, lock, or activate the ability.",54)
+   ui:control("korutoLivePreview")
+   local drawLive=ui:note("",35)
+   ui:watch(function() drawLive.Text=a.korutoAimStatus or "Live preview off" end)
+   local drawElapsed=0
+   ui.page:on(game:GetService("RunService").Heartbeat,function(dt)
+    drawElapsed+=dt
+    if drawElapsed>=.2 then drawElapsed=0;if ui.opened then drawLive.Text=a.korutoAimStatus or "Live preview off" end end
+   end)
+   ui:note("Choose a target in the practice court below to test smoothing independently.",42)
    ui:control("korutoAimSmooth");ui:control("korutoAimSpeed");ui:control("korutoAimAccel");ui:control("korutoAimDead")
    do
     local row=ui:row(230,"KorutoAimTrainer")

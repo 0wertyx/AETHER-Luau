@@ -6778,7 +6778,16 @@ function E.render(a,tab,ui)
     if pingElapsed>=.5 then pingElapsed=0;if ui.opened then refreshPing() end end
    end)
    ui:title("KORUTO / AIM TRAINER")
-   ui:note("Local training preview only. Choose a court target to test smooth aiming. The Draw ability's launch formula is not verified.",54)
+   ui:note("Live preview follows your own Draw aim. It displays only; it does not steer, lock, or activate the ability.",54)
+   ui:control("korutoLivePreview")
+   local drawLive=ui:note("",35)
+   ui:watch(function() drawLive.Text=a.korutoAimStatus or "Live preview off" end)
+   local drawElapsed=0
+   ui.page:on(game:GetService("RunService").Heartbeat,function(dt)
+    drawElapsed+=dt
+    if drawElapsed>=.2 then drawElapsed=0;if ui.opened then drawLive.Text=a.korutoAimStatus or "Live preview off" end end
+   end)
+   ui:note("Choose a target in the practice court below to test smoothing independently.",42)
    ui:control("korutoAimSmooth");ui:control("korutoAimSpeed");ui:control("korutoAimAccel");ui:control("korutoAimDead")
    do
     local row=ui:row(230,"KorutoAimTrainer")
@@ -7404,6 +7413,7 @@ toggle("VolleyballState","vbGroundPredict","Ground prediction",false)
 toggle("VolleyballState","vbAutoJump","Auto jump",true)
 toggle("VolleyballState","vbEdgeGuard","Edge guard",true)
 choice("VolleyballState","vbShotMode","Shot mode","Auto",{"Auto","Spike","Set","Serve"})
+toggle("VolleyballState","korutoLivePreview","Draw live aim preview",false)
 range("VolleyballState","korutoAimSmooth","Aim response (ms)",180,40,600)
 range("VolleyballState","korutoAimSpeed","Aim speed (deg/s)",240,30,720)
 range("VolleyballState","korutoAimAccel","Aim acceleration (deg/s²)",900,100,3000)
@@ -13444,6 +13454,105 @@ local motionProps = PreviewProps.new(workspace, true)
 local world = World.new()
 local view = View.new(player, pointer)
 app.view = view
+-- Read-only Draw visual telemetry. Follow the local player's existing aim, never write gameplay state.
+do
+    local collection=game:GetService("CollectionService")
+    local marker=scope:add(U.frame(overlay,"KorutoLiveAim",UDim2.fromOffset(0,0),UDim2.fromOffset(24,24),nil,1))
+    marker.AnchorPoint=Vector2.new(.5,.5);marker.ZIndex=30;marker.Active=false;marker.Interactable=false;marker.Visible=false
+    U.corner(marker,20)
+    local outline=U.stroke(marker,Color3.fromRGB(181,147,255),.08,2)
+    local dot=U.frame(marker,"Center",UDim2.fromScale(.5,.5),UDim2.fromOffset(4,4),Color3.fromRGB(181,147,255),0)
+    dot.AnchorPoint=Vector2.new(.5,.5);dot.Active=false;dot.Interactable=false;U.corner(dot,6)
+    local label=U.label(marker,"DRAW",10,UDim2.new(.5,-60,1,4),UDim2.fromOffset(120,18))
+    label.TextXAlignment=Enum.TextXAlignment.Center;label.ZIndex=31
+    local movement,utility,physics,draw
+    local retryAt=0
+    local angle,rate,distance
+    local function reset(status)
+        marker.Visible=false;angle=nil;rate=0;distance=nil;app.korutoAimStatus=status
+    end
+    local function connect()
+        if movement then return true end
+        if os.clock()<retryAt then return false end
+        retryAt=os.clock()+2
+        local ok,m,u,ph,meta=pcall(function()
+            local content=ReplicatedStorage:FindFirstChild("Content")
+            local specials=content and content:FindFirstChild("Special")
+            local koruto=specials and specials:FindFirstChild("Koruto")
+            local callback=koruto and koruto:FindFirstChild("Callback")
+            local moduleScript=callback and callback:FindFirstChild("ClientMovement")
+            local utils=koruto and koruto:FindFirstChild("Utility")
+            local common=ReplicatedStorage:FindFirstChild("Common")
+            local phModule=common and common:FindFirstChild("Physics")
+            local styles=content and content:FindFirstChild("Style")
+            local style=styles and styles:FindFirstChild("Koruto")
+            local special=style and style:FindFirstChild("Special")
+            assert(moduleScript and utils and phModule and special,"Draw modules unavailable")
+            local m=require(moduleScript)
+            local u=require(utils)
+            local ph=require(phModule)
+            local cfg=require(special)
+            assert(type(m.getAim)=="function" and type(m.isActive)=="function" and type(m.isLocked)=="function","Draw API changed")
+            assert(type(u.predictShot)=="function" and type(u.getBallRadius)=="function" and type(ph.calculateFloorHeight)=="function","Draw prediction API changed")
+            return m,u,ph,cfg.Metadata.Draw
+        end)
+        if not ok then return false end
+        movement,utility,physics,draw=m,u,ph,meta
+        return true
+    end
+    local function update(dt)
+        if not app.s.korutoLivePreview or app.stopping then reset("Live preview off");return end
+        if not connect() then reset("Waiting for Draw modules");return end
+        if not movement.isActive() then reset("Waiting for Draw activation");return end
+        local dir,dist=movement.getAim()
+        if typeof(dir)~="Vector3" or type(dist)~="number" or dist~=dist or dist<0 or dist>1000 then reset("Draw aim unavailable");return end
+        local flat=Vector3.new(dir.X,0,dir.Z)
+        local char=player.Character
+        local root=char and char.PrimaryPart
+        local camera=workspace.CurrentCamera
+        if flat.Magnitude<.001 or not root or not camera then reset("Draw aim unavailable");return end
+        local desired=math.atan2(flat.X,-flat.Z)
+        dt=math.clamp(dt,0,.1)
+        if angle==nil then angle=desired;rate=0;distance=dist end
+        local st=app.s
+        local err=math.atan2(math.sin(desired-angle),math.cos(desired-angle))
+        local dead=math.rad(st.korutoAimDead/10)
+        local maxRate=math.rad(st.korutoAimSpeed)
+        local accel=math.rad(st.korutoAimAccel)
+        local tau=math.max(.04,st.korutoAimSmooth/1000)
+        local goalRate=if math.abs(err)<=dead then 0 else math.clamp(err/tau,-maxRate,maxRate)
+        local brake=math.sqrt(2*accel*math.max(0,math.abs(err)-dead))
+        goalRate=math.clamp(goalRate,-brake,brake)
+        rate+=math.clamp(goalRate-rate,-accel*dt,accel*dt)
+        local step=rate*dt
+        if step*err>0 and math.abs(step)>=math.abs(err) then angle=desired;rate=0 else angle+=step end
+        distance+=(dist-distance)*(1-math.exp(-dt/tau))
+        local origin=root.CFrame*draw.HoldOffset
+        local nearest=10
+        for _,ball in collection:GetTagged("Ball") do
+            if ball:IsA("Model") then
+                local pos=ball:GetPivot().Position
+                local delta=(pos-root.Position).Magnitude
+                if delta<nearest then nearest=delta;origin=pos end
+            end
+        end
+        local radius=utility.getBallRadius()
+        local floor=physics.calculateFloorHeight(origin,true)
+        local target=utility.predictShot(origin,Vector3.new(math.sin(angle),0,-math.cos(angle)),distance,floor+radius)
+        if typeof(target)~="Vector3" then reset("Draw target unavailable");return end
+        local screen,visible=camera:WorldToViewportPoint(target-Vector3.yAxis*radius)
+        local locked=movement.isLocked()
+        marker.Position=UDim2.fromOffset(screen.X,screen.Y);marker.Visible=visible and screen.Z>0
+        local tint=if locked then Color3.fromRGB(255,180,105) else U.hex(st.accent)
+        outline.Color=tint;dot.BackgroundColor3=tint;label.TextColor3=tint
+        label.Text=string.format("DRAW %.1f%s",dist,if locked then " · LOCK" else "")
+        app.korutoAimStatus=string.format("Draw %s · %.1f studs",if locked then "locked" else "aiming",dist)
+    end
+    scope:on(RunService.RenderStepped,function(dt)
+        local ok=pcall(update,dt)
+        if not ok then reset("Draw preview unavailable") end
+    end)
+end
 -- Restore the bank before constructing any interactive UI. A restore during
 -- Storage.new must not re-enter UI:open while the store is still nil.
 local store = Storage.new(app, scope)
