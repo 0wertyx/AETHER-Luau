@@ -7394,6 +7394,13 @@ end
 function S.capture(settings,group) local r={};for k,d in S.defs do if d.group==group then r[k]=S.copy(settings[k]) end end;return r end
 function S.asset(v) assert(type(v)=="table" and v.version==1 and name(v.name) and table.find(S.kinds,v.kind),"Invalid AETHER asset");return {version=1,name=v.name,kind=v.kind,data=S.settings(v.data,v.kind)} end
 function S.blank() return {version=1,settings=S.defaults(),profiles={},assets={},keybinds={}} end
+-- Temporarily disable persistence of custom animation preferences.
+local transientMotion={walkAnimation=true,walkStyle=true,walkIntensity=true,motionPlayback=true,motionStudioConfig=true}
+local function resetSavedMotion(settings,partial)
+ for key in transientMotion do
+  if partial then settings[key]=nil else settings[key]=S.copy(S.defs[key].default) end
+ end
+end
 function S.bank(v)
  assert(type(v)=="table" and v.version==1,"Unsupported bank version");local r=S.blank();r.settings=S.settings(v.settings)
  local n=0;assert(type(v.profiles)=="table" and type(v.assets)=="table","Invalid library");for k,x in v.profiles do n+=1;assert(n<=10 and name(k),"Invalid profile name/count");r.profiles[k]=S.settings(x) end
@@ -7407,6 +7414,9 @@ function S.bank(v)
    end
   end
  end
+ resetSavedMotion(r.settings,false)
+ for _,profile in r.profiles do resetSavedMotion(profile,false) end
+ for _,asset in r.assets do resetSavedMotion(asset.data,true) end
  return r
 end
 for _,row in {
