@@ -87,7 +87,7 @@ for _,name in S.vbMultiplierNames do
 end
 -- Interface settings use the existing validated, persistent profile schema.
 for _,name in {"Main","Visuals","Utility","Interface"} do toggle("Interface","branch"..name,"Expand "..name,name=="Visuals") end
-choice("Interface","lastPage","Last page","Halos",{"Dashboard","Profiles","Diagnostics","Character","Wings","Halos","Ambient","Indicators","Cursor","Interaction","Volleyball","HUD","Interface","Clock","FPS","Top Panel","Input Display","Reticle","Keybinds","Quick Menu","Practice Display","Fonts"})
+choice("Interface","lastPage","Last page","Halos",{"Dashboard","Diagnostics","Character","Wings","Halos","Ambient","Indicators","Cursor","Interaction","Volleyball","HUD","Interface","Clock","FPS","Top Panel","Input Display","Reticle","Keybinds","Quick Menu","Practice Display","Fonts"})
 color("Interface","uiPanelColor","Panel tint","211B36")
 color("Interface","uiButtonColor","Button tint","382B50")
 color("Interface","uiHoverColor","Selected button tint","7154A6")
@@ -223,6 +223,7 @@ function S.value(k,v)
  if (k=="neon" or k=="aura" or k=="trail" or k=="visualBloom" or k=="dock") and type(v)=="boolean" then return false end
  if k=="topCapsule" and type(v)=="boolean" then return true end
  if k=="lastPage" and v=="HUD" then return "Clock" end
+ if k=="lastPage" and v=="Profiles" then return "Dashboard" end
  if k=="cameraMode" and v=="First Person" then return "Follow" end
  local d=S.defs[k];if not d then error("Unknown setting: "..tostring(k),0) end
  local a=d.kind

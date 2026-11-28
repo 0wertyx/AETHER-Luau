@@ -866,7 +866,7 @@ local Constellation=__aether_require("Constellation")
 local UI={};UI.__index=UI
 local bg=Color3.fromRGB(19,16,32);local dim=Color3.fromRGB(173,163,197);local soft=Color3.fromRGB(43,35,60)
 local branches={
- {name="Main",tabs={"Dashboard","Profiles","Diagnostics"}},
+ {name="Main",tabs={"Dashboard","Diagnostics"}},
  {name="Visuals",tabs={"Character","Wings","Halos","Ambient","Indicators","Cursor"}},
  {name="Utility",tabs={"Interaction","Volleyball"}},
  {name="Interface",tabs={"Interface","Clock","FPS","Top Panel","Input Display","Reticle","Keybinds","Quick Menu","Practice Display","Fonts"}},
@@ -1032,16 +1032,6 @@ local searchSections={
  {"Volleyball","ServePower"},
  {"Volleyball","SetPower"},
  {"Volleyball","Speed"},
- {"Profiles","Save new"},
- {"Profiles","Load"},
- {"Profiles","Update selected"},
- {"Profiles","Rename"},
- {"Profiles","Duplicate"},
- {"Profiles","Delete"},
- {"Profiles","Save now"},
- {"Profiles","Reload bank"},
- {"Profiles","Export bank"},
- {"Profiles","Import bank"},
  {"Wings","Wing styles"},
  {"Halos","Halo styles"},
  {"Character","Walk animation"},
@@ -1658,8 +1648,10 @@ function UI.new(app,gui,scope)
  self.configNodes={}
  local expanded=false
  local records,wirePool={},{}
- local defs={{"Root","CONFIG MANAGER","КОНФИГУРАЦИИ",190},{"Profiles","Profiles","Профили",158},{"AutoLoad","AutoLoad","Автозагрузка",158},{"Storage","Storage","Хранилище",158}}
+ local defs={{"Root","CONFIG MANAGER","КОНФИГУРАЦИИ",190},{"Profiles","Profiles","Профили",184},{"AutoLoad","AutoLoad","Автозагрузка",184},{"Storage","Storage","Хранилище",184}}
  local openBranch={}
+ local jsonOpen=false;local deleteConfirm=nil
+ local Http=game:GetService("HttpService")
  local wireKey=nil
  local function tr(en,ru)
   return if self.app.s.language=="Russian" then ru else en
@@ -1667,11 +1659,11 @@ function UI.new(app,gui,scope)
  local function defaultPoint(id)
   local sz=self.panel.AbsoluteSize
   local base=math.max(12,math.round(sz.Y*.045))+103
-  local spacing=math.min(174,math.max(110,(sz.X-36)/3))
+  local spacing=math.min(204,math.max(110,(sz.X-36)/3))
   local x,y=sz.X*.5,base
   if id~="Root" then
    local index=if id=="Profiles" then -1 elseif id=="Storage" then 1 else 0
-   if sz.X<520 then y=base+58+(index+1)*48
+   if sz.X<600 then y=base+58+(index+1)*48
    else x+=index*spacing;y+=61 end
   end
   return {x=x/math.max(1,sz.X),y=y/math.max(1,sz.Y)}
@@ -1730,7 +1722,8 @@ function UI.new(app,gui,scope)
  end
  local function act(fn)
   local ok,err=pcall(fn)
-  self:message(if ok then self.app.store.status else tostring(err));self:sync()
+  self.cfgFeedback=if ok then self.app.store.status else tostring(err)
+  self:message(self.cfgFeedback);self:sync()
  end
  local function btn(record,en,ru,y,fn)
   local b=U.button(record.frame,en)
@@ -1743,7 +1736,11 @@ function UI.new(app,gui,scope)
  end
  local function toggleNode(id)
   if id=="Root" then expanded=not expanded
-  else openBranch[id]=not openBranch[id] end
+  else
+   local opening=not openBranch[id]
+   if opening and self.panel.AbsoluteSize.X<600 then table.clear(openBranch) end
+   openBranch[id]=opening
+  end
   self:syncConfigOverlay()
  end
  for _,d in defs do
@@ -1763,6 +1760,7 @@ function UI.new(app,gui,scope)
    return p
   end
   record.port=port(if id=="Root" then 1 else 0)
+  record.expandedHeight=32
   scope:on(hit.InputBegan,function(i)
    if not self.app.store then return end
    if i.UserInputType~=Enum.UserInputType.MouseButton1 and i.UserInputType~=Enum.UserInputType.Touch then return end
@@ -1783,15 +1781,40 @@ function UI.new(app,gui,scope)
    end end
   end)
   if id=="Profiles" then
+   record.expandedHeight=251
    self.cfgProfile=btn(record,"Select profile","Выбрать профиль",39,function()
     local names={};for n in self.app.bank.profiles do table.insert(names,n) end;table.sort(names)
-    if #names==0 then self:open("Profiles");return end
+    if #names==0 then self.cfgFeedback=tr("No saved profiles","Нет профилей");self:sync();return end
     local index=table.find(names,self.app.configSelection) or 0
-    self.app.configSelection=names[index%#names+1];self.app.configName=self.app.configSelection;self:sync()
+    self.app.configSelection=names[index%#names+1];self.app.configName=self.app.configSelection;deleteConfirm=nil
+    self.cfgName.Text=self.app.configSelection;self:sync()
    end)
-   btn(record,"Load","Загрузить",70,function() act(function() self.app.store:profile("load",self.app.configSelection) end) end)
-   btn(record,"Manage profiles","Управление",101,function() self:open("Profiles") end)
+   local input=U.new("TextBox",{Name="ConfigName",Text="",PlaceholderText="Profile name",ClearTextOnFocus=false,Position=UDim2.fromOffset(8,70),Size=UDim2.new(1,-16,0,27),TextSize=12,TextXAlignment=Enum.TextXAlignment.Left,BackgroundColor3=bg,BackgroundTransparency=.25,TextColor3=Color3.new(1,1,1),BorderSizePixel=0,ZIndex=27},frame)
+   U.corner(input,7);U.new("UIPadding",{PaddingLeft=UDim.new(0,8)},input);self.cfgName=input
+   record.input=input
+   local function profile(op)
+    act(function()
+     local app=self.app;local selected=app.configSelection
+     if op=="delete" and selected and deleteConfirm~=selected then
+      deleteConfirm=selected;error(tr("Press Delete again to confirm","Нажми удалить ещё раз"),0)
+     end
+     deleteConfirm=nil
+     local name=input.Text:match("^%s*(.-)%s*$")
+     app.store:profile(op,selected,name)
+     input.Text=app.configSelection or ""
+    end)
+   end
+   for i,item in {{"Load","Загрузить","load"},{"Save new","Создать","create"},{"Update","Обновить","update"},{"Rename","Переименовать","rename"},{"Duplicate","Копировать","duplicate"},{"Delete","Удалить","delete"}} do
+    local col=(i-1)%2;local row=math.floor((i-1)/2)
+    local button=btn(record,item[1],item[2],103+row*31,function() profile(item[3]) end)
+    button.Position=UDim2.new(col*.5,if col==0 then 8 else 2,0,103+row*31)
+    button.Size=UDim2.new(.5,-10,0,27);button.TextXAlignment=Enum.TextXAlignment.Center
+    local padding=button:FindFirstChildOfClass("UIPadding");padding.PaddingLeft=UDim.new();padding.PaddingRight=UDim.new()
+   end
+   record.note=U.label(frame,"",10,UDim2.fromOffset(8,198),UDim2.new(1,-16,0,45))
+   record.note.ZIndex=26;record.note.TextWrapped=true;record.note.TextTruncate=Enum.TextTruncate.None
   elseif id=="AutoLoad" then
+   record.expandedHeight=163
    self.cfgAuto=btn(record,"AutoLoad: off","Автозагрузка: выкл.",39,function() act(function()
     local a=self.app;local n=a.bank.configMeta.autoLoad
     assert(n~="" or a.configSelection,"Select a profile first")
@@ -1799,10 +1822,31 @@ function UI.new(app,gui,scope)
    end) end)
    btn(record,"Use selected","Выбранный профиль",70,function() act(function() assert(self.app.configSelection,"Select a profile first");self.app.store:selectAutoLoad(self.app.configSelection) end) end)
    btn(record,"Disable","Отключить",101,function() act(function() self.app.store:selectAutoLoad("") end) end)
+   record.note=U.label(frame,"",10,UDim2.fromOffset(8,133),UDim2.new(1,-16,0,22));record.note.ZIndex=26
   elseif id=="Storage" then
+   record.expandedHeight=203
    btn(record,"Save now","Сохранить",39,function() act(function() self.app.store:save() end) end)
    btn(record,"Reload","Перезагрузить",70,function() act(function() self.app.store:read(true) end) end)
-   btn(record,"Backup / JSON","Резервная копия",101,function() self.app.showConfigJSON=true;self:open("Profiles") end)
+   btn(record,"Reset positions","Сброс позиций",101,function() act(function()
+    local b=S.copy(self.app.bank);b.configMeta.positions={};self.app:library(b);self.app.store:save()
+   end) end)
+   self.cfgJsonToggle=btn(record,"Backup / JSON","Резервная копия",132,function() jsonOpen=not jsonOpen;self:syncConfigOverlay() end)
+   record.note=U.label(frame,"",10,UDim2.fromOffset(8,164),UDim2.new(1,-16,0,33))
+   record.note.ZIndex=26;record.note.TextWrapped=true;record.note.TextTruncate=Enum.TextTruncate.None
+   local box=U.new("TextBox",{Name="ConfigJSON",Text="",PlaceholderText="JSON",MultiLine=true,ClearTextOnFocus=false,Position=UDim2.fromOffset(8,205),Size=UDim2.new(1,-16,0,80),TextSize=10,TextWrapped=true,TextXAlignment=Enum.TextXAlignment.Left,TextYAlignment=Enum.TextYAlignment.Top,BackgroundColor3=bg,BackgroundTransparency=.2,TextColor3=Color3.new(1,1,1),BorderSizePixel=0,ZIndex=27},frame)
+   U.corner(box,7);record.json=box
+   local export=btn(record,"Export","Экспорт",290,function() act(function()
+    box.Text=Http:JSONEncode({format="aether.bank/2",data=S.bank(self.app.bank)})
+    box:CaptureFocus();box.CursorPosition=#box.Text+1;box.SelectionStart=1
+   end) end)
+   local import=btn(record,"Import","Импорт",290,function() act(function()
+    assert(#box.Text<=2097152,"Import too large")
+    local v=Http:JSONDecode(box.Text)
+    assert(type(v)=="table" and (v.format=="aether.bank/1" or v.format=="aether.bank/2" or v.format=="aether.device/1") and type(v.data)=="table","Invalid bank format")
+    self.app:restore(S.bank(v.data));self.app:dirty();self.app.store:save()
+   end) end)
+   export.Size=UDim2.new(.5,-10,0,27);import.Size=UDim2.new(.5,-10,0,27);import.Position=UDim2.new(.5,2,0,290)
+   record.jsonActions={export,import}
   end
  end
  local lastTheme=nil
@@ -1818,8 +1862,9 @@ function UI.new(app,gui,scope)
    local opened=id=="Root" and expanded or id~="Root" and openBranch[id]==true
    frame.Visible=show
    r.port.Visible=expanded
-   if r.opened~=opened or r.height~=(if id~="Root" and opened then 136 else 32) then
-    r.opened=opened;r.height=if id~="Root" and opened then 136 else 32
+   local height=if id~="Root" and opened then (if id=="Storage" and jsonOpen then 325 else r.expandedHeight) else 32
+   if r.opened~=opened or r.height~=height then
+    r.opened=opened;r.height=height
     if r.tween then r.tween:Cancel() end
     local size=UDim2.fromOffset(d[4],r.height)
     if st.reduce then frame.Size=size;r.arrow.Rotation=if opened then 0 else -90
@@ -1833,6 +1878,14 @@ function UI.new(app,gui,scope)
     a.button.Text=tr(a.en,a.ru)
     if themeChanged then a.button.BackgroundColor3=U.hex(st.uiButtonColor);a.button.TextColor3=U.hex(st.uiFontColor) end
    end
+   if r.input then
+    r.input.Visible=opened;r.input.PlaceholderText=tr("Profile name","Имя профиля")
+   end
+   if r.note then r.note.Visible=opened end
+   if r.json then
+    r.json.Visible=opened and jsonOpen
+    for _,button in r.jsonActions do button.Visible=opened and jsonOpen end
+   end
    if not self.drag then placeNode(frame,bank.configMeta.positions[id] or defaultPoint(id)) end
    if themeChanged then
     glassSurface(frame,st,if id=="Root" then "Modes" else "Page")
@@ -1840,11 +1893,16 @@ function UI.new(app,gui,scope)
     r.port.BackgroundColor3=U.hex(st.accent)
    end
   end
+  if self.app.configSelection and not bank.profiles[self.app.configSelection] then self.app.configSelection=nil end
   self.cfgProfile.Text=self.app.configSelection or tr("Select profile","Выбрать профиль")
+  records.Profiles.note.Text=self.cfgFeedback or tr("Choose or create a profile","Выбери или создай профиль")
+  records.AutoLoad.note.Text=if bank.configMeta.autoLoad=="" then tr("No startup profile","Нет профиля запуска") else bank.configMeta.autoLoad
+  records.Storage.note.Text=self.app.store.status
   self.cfgAuto.Text=if bank.configMeta.autoLoad=="" then tr("AutoLoad: off","Автозагрузка: выкл.") else tr("AutoLoad: on","Автозагрузка: вкл.")
   self.cfgAuto.BackgroundColor3=U.hex(if bank.configMeta.autoLoad=="" then st.uiButtonColor else st.uiHoverColor)
   links()
  end
+ function self:showConfigNodes() expanded=true;openBranch.Profiles=true;self:syncConfigOverlay() end
  self.updateConfigLinks=links
  scope:on(self.panel:GetPropertyChangedSignal("AbsoluteSize"),function() self:syncConfigOverlay() end)
  self:syncConfigOverlay()
@@ -3001,6 +3059,7 @@ function UI:jumpTo(item)
 end
 local visualTabs={Halos=true,Wings=true,Ambient=true}
 function UI:open(tab,appearance)
+ if tab=="Profiles" then self:show(true);self:showConfigNodes();if self.tab and self.buttons[self.tab] then return end;tab="Dashboard" end
  if tab=="HUD" then tab="Clock" end
  self.appearanceSelection=if tab=="Interface" and S.appearanceById[appearance] then appearance else nil
  if tab=="Camera" then tab="Interaction" end
@@ -6386,57 +6445,6 @@ local function visualsHub(a,kind,ui)
  ui.page:on(prev.Activated,function() move(-1) end);ui.page:on(nextButton.Activated,function() move(1) end)
  ui:watch(drawCards);buildEditor();queueThumbnails()
 end
-local function configs(ui,a)
- local selected=a.configSelection
- local status=ui:note("",38)
- ui:watch(function() status.Text=a.store.status end)
- ui:title("CONFIG MANAGER V2")
- local list=names(a.bank.profiles)
- if #list==0 then ui:note("No configurations yet. Enter a name and save.",28)
- else ui:chips(list,function(n) a.configSelection=n;a.configName=n;a.confirmDelete=nil;ui:open("Profiles") end,2,function() return a.configSelection or "" end) end
- local input=ui:box("Config name",a.configName or selected or "My setup",32)
- local function act(op)
-  if op=="delete" and a.confirmDelete~=selected then a.confirmDelete=selected;ui:message("Click Delete again");return end
-  a.confirmDelete=nil
-  local n=input.Text:match("^%s*(.-)%s*$")
-  local ok,err=pcall(function() a.store:profile(op,selected,n) end)
-  if ok then ui:open("Profiles");ui:message(a.store.status) else ui:message(tostring(err)) end
- end
- ui:chips({"Save new","Load","Update selected"},function(op) act(({["Save new"]="create",Load="load",["Update selected"]="update"})[op]) end,3)
- ui:chips({"Rename","Duplicate","Delete"},function(op) act(op:lower()) end,3)
- ui:title("AUTOLOAD")
- local auto=ui:note("",32)
- ui:watch(function() local n=a.bank.configMeta.autoLoad;auto.Text=if n=="" then "AutoLoad: off" else "AutoLoad: "..n end)
- ui:chips({"Use selected","Disable AutoLoad"},function(op)
-  local ok,err=pcall(function() assert(op~="Use selected" or a.configSelection,"Select a profile");a.store:selectAutoLoad(if op=="Use selected" then a.configSelection else "") end)
-  ui:message(if ok then a.store.status else tostring(err));ui:sync()
- end,2)
- ui:title("STORAGE")
- ui:note(if a.store.device then "Config V2: independent verified records and automatic saving." elseif a.store.remote then "Server storage (compatibility mode)." else "Session only; export JSON before exit.",48)
- ui:chips({"Save now","Reload bank"},function(op) if op=="Save now" then a.store:save() else a.store:read(true) end;ui:message(a.store.status);if not ui.page.dead then ui:sync() end end,2)
- ui:chips({"Reset config node positions"},function()
-  local b=S.copy(a.bank);b.configMeta.positions={};a:library(b);a.store:save();ui:sync()
- end,1)
- ui:chips({if a.showConfigJSON then "Hide JSON tools" else "Advanced / JSON backup"},function() a.showConfigJSON=not a.showConfigJSON;ui:open("Profiles") end,1)
- if a.showConfigJSON then
-  local transfer=ui:box("JSON backup",a.transfer or "",100)
-  ui.page:on(transfer.FocusLost,function() a.transfer=transfer.Text end)
-  ui:chips({"Export bank","Import bank"},function(op)
-   local ok,err=pcall(function()
-    if op=="Export bank" then
-     a.transfer=Http:JSONEncode({format="aether.bank/2",data=S.bank(a.bank)});transfer.Text=a.transfer;transfer:CaptureFocus();transfer.CursorPosition=#transfer.Text+1;transfer.SelectionStart=1
-    else
-     assert(#transfer.Text<=2097152,"Import too large")
-     local v=Http:JSONDecode(transfer.Text)
-     assert(type(v)=="table" and (v.format=="aether.bank/1" or v.format=="aether.bank/2" or v.format=="aether.device/1") and type(v.data)=="table","Invalid bank format")
-     a:restore(S.bank(v.data));a:dirty();a.store:save()
-    end
-   end)
-   ui:message(if ok then a.store.status else tostring(err))
-  end,2)
- end
-end
-
 local function airControls(ui,a)
   ui:title("AIR REDIRECTION")
   ui:control("airControl");ui:control("airControlStrength");ui:control("airControlSpeed");ui:control("airTiltAngle");ui:control("bunnyHop")
@@ -6519,7 +6527,7 @@ function E.render(a,tab,ui)
  if tab=="Dashboard" then
   preview(ui,a);ui:title("AETHER / OVERVIEW")
   ui:note("Choose a branch on the left. Visual collections, interface settings and profiles are organized separately.",50)
-  ui:chips({"Interface","Profiles","Halos","Wings"},function(n) ui:open(n) end,2)
+  ui:chips({"Interface","Halos","Wings"},function(n) ui:open(n) end,2)
  elseif tab=="Interface" then
   local selected=ui.appearanceSelection
   local d=selected and S.appearanceById[selected]
@@ -6882,7 +6890,6 @@ function E.render(a,tab,ui)
   end
   airControls(ui,a)
  elseif tab=="Fonts" then local text=ui:note(a.s.sample,62);text:SetAttribute("AETHERKeepFontColor",true);text.TextXAlignment=Enum.TextXAlignment.Center;local gradient=U.gradient(text,Color3.new(),Color3.new(),10);local glow=U.stroke(text,U.hex(a.s.fontB),.8);glow.ApplyStrokeMode=Enum.ApplyStrokeMode.Contextual;ui:watch(function() local s=a.s;text.Text=s.sample;text.FontFace=U.font(s);text.TextSize=s.fontSize*.23;text.TextColor3=if s.fontGradient then Color3.new(1,1,1) else U.hex(s.fontA);text.TextStrokeTransparency=1-s.fontOutline/100;gradient.Enabled=s.fontGradient;gradient.Color=ColorSequence.new(U.hex(s.fontA),U.hex(s.fontB));glow.Color=U.hex(s.fontB);glow.Transparency=1-s.fontGlow*.008;glow.Thickness=1+s.fontGlow*.023 end);local query=ui:box("Search native typefaces",a.fontQuery or "",32,function(q) if q~=(a.fontQuery or "") then a.fontQuery=q;ui:open("Fonts") end end);local fonts={};for _,n in S.fonts do if n:lower():find((a.fontQuery or ""):lower(),1,true) then table.insert(fonts,n) end end;ui:chips(fonts,function(n) a:patch({font=n,fontAsset=""}) end,3,function() return a.s.font end);ui:group(tab,{font=true});preset(ui,a,tab)
- elseif tab=="Profiles" then configs(ui,a)
  elseif tab=="Diagnostics" then local info=ui:note("",54);local log=ui:box("Session events","",165);log.TextEditable=false;local function refresh() info.Text=string.format("%s  ·  HP %s / %s  ·  %d tracked\n%s",a.mode,tostring(a.frame.hp),tostring(a.frame.max),#a.frame.targets,a.store.status);log.Text=table.concat(a.logs,"\n") end;ui:chips({"Refresh","Clear log","Reset settings"},function(n) if n=="Clear log" then table.clear(a.logs) elseif n=="Reset settings" then a:replace(S.defaults()) end;refresh() end,3);refresh();ui:title("SESSION");ui:note("Unload stops AETHER, removes its HUD and effects, and releases its camera and mouse controls. Export a bank first to retain local-only settings.",52);-- Allocate one confirmation row, once per Diagnostics page. Never append rows from clicks.
   local page=ui.page
   local row=ui:row(40,"UnloadConfirmation")
@@ -7348,7 +7355,7 @@ for _,name in S.vbMultiplierNames do
 end
 -- Interface settings use the existing validated, persistent profile schema.
 for _,name in {"Main","Visuals","Utility","Interface"} do toggle("Interface","branch"..name,"Expand "..name,name=="Visuals") end
-choice("Interface","lastPage","Last page","Halos",{"Dashboard","Profiles","Diagnostics","Character","Wings","Halos","Ambient","Indicators","Cursor","Interaction","Volleyball","HUD","Interface","Clock","FPS","Top Panel","Input Display","Reticle","Keybinds","Quick Menu","Practice Display","Fonts"})
+choice("Interface","lastPage","Last page","Halos",{"Dashboard","Diagnostics","Character","Wings","Halos","Ambient","Indicators","Cursor","Interaction","Volleyball","HUD","Interface","Clock","FPS","Top Panel","Input Display","Reticle","Keybinds","Quick Menu","Practice Display","Fonts"})
 color("Interface","uiPanelColor","Panel tint","211B36")
 color("Interface","uiButtonColor","Button tint","382B50")
 color("Interface","uiHoverColor","Selected button tint","7154A6")
@@ -7484,6 +7491,7 @@ function S.value(k,v)
  if (k=="neon" or k=="aura" or k=="trail" or k=="visualBloom" or k=="dock") and type(v)=="boolean" then return false end
  if k=="topCapsule" and type(v)=="boolean" then return true end
  if k=="lastPage" and v=="HUD" then return "Clock" end
+ if k=="lastPage" and v=="Profiles" then return "Dashboard" end
  if k=="cameraMode" and v=="First Person" then return "Follow" end
  local d=S.defs[k];if not d then error("Unknown setting: "..tostring(k),0) end
  local a=d.kind
