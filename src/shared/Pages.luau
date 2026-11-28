@@ -826,7 +826,8 @@ local function configs(ui,a)
     a.transfer=Http:JSONEncode({format="aether.bank/1",data=a.bank});transfer.Text=a.transfer;transfer:CaptureFocus();transfer.CursorPosition=#transfer.Text+1;transfer.SelectionStart=1
    else
     assert(#transfer.Text<=110100,"Import too large")
-    local v=Http:JSONDecode(transfer.Text);assert(v.format=="aether.bank/1","Invalid bank format")
+    local v=Http:JSONDecode(transfer.Text)
+    assert(type(v)=="table" and (v.format=="aether.bank/1" or v.format=="aether.device/1") and type(v.data)=="table","Invalid bank format")
     a:restore(S.bank(v.data));a:dirty();a.store:save();ui:message("Bank imported")
    end
   end,2)
