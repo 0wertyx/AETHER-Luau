@@ -6247,7 +6247,14 @@ local function configs(ui,a)
     assert(#transfer.Text<=110100,"Import too large")
     local v=Http:JSONDecode(transfer.Text)
     assert(type(v)=="table" and (v.format=="aether.bank/1" or v.format=="aether.device/1") and type(v.data)=="table","Invalid bank format")
-    a:restore(S.bank(v.data));a:dirty();a.store:save();ui:message("Bank imported")
+    local bank=S.bank(v.data)
+    local changed=0
+    for k,value in bank.settings do
+     if type(value)~="table" and a.s[k]~=value then changed+=1 end
+    end
+    a:restore(bank);a:dirty()
+    local saved=a.store:save()
+    ui:message("Bank imported · "..tostring(changed).." scalar settings changed · "..(saved and "save accepted" or "save failed").." · "..a.store.status)
    end
   end,2)
  end
