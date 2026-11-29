@@ -504,10 +504,7 @@ end
 local function cosmeticSettings(source,item,kind)
  local s=S.copy(source)
  s.wings=false;s.halo=false;s.neon=false;s.aura=false;s.trail=false;s.redDiamond=false;s.blueDiamond=false
- for i in S.haloV2Styles do s["haloV2"..i.."Enabled"]=false end
- if kind=="Halos" then
-  if item.classic then s.halo=true;s.haloStyle=item.name
-  else s[item.key.."Enabled"]=true end
+ if kind=="Halos" then s.halo=true;s.haloStyle=item.name
  else s.wings=true;s.wingStyle=item.name end
  return s
 end
@@ -641,7 +638,6 @@ end
 local function visualsHub(a,kind,ui)
  local items={}
  if kind=="Halos" then
-  for i,style in S.haloV2Styles do items[#items+1]={id="layer:"..i,name=style,key="haloV2"..i} end
   for _,style in S.defs.haloStyle.min do items[#items+1]={id="classic:"..style,name=style,classic=true} end
  elseif kind=="Wings" then
   for _,style in S.defs.wingStyle.min do items[#items+1]={id=style,name=style} end
@@ -656,14 +652,13 @@ local function visualsHub(a,kind,ui)
  for _,item in items do if item.id==a.catalogSelection[kind] then selected=item;break end end
  local function active(item)
   local s=a.s
-  if kind=="Halos" then return if item.classic then s.halo and s.haloStyle==item.name else s[item.key.."Enabled"] end
+  if kind=="Halos" then return s.halo and s.haloStyle==item.name end
   if kind=="Wings" then return s.wings and s.wingStyle==item.name end
   return s.ambient and s.skyA==item.sky[2] and s.skyB==item.sky[3] and s.skyC==item.sky[4]
  end
  local function equip(item,on)
   if kind=="Halos" then
-   if item.classic then if on then a:patch({halo=true,haloStyle=item.name}) elseif active(item) then a:set("halo",false) end
-   else a:set(item.key.."Enabled",on) end
+   if on then a:patch({halo=true,haloStyle=item.name}) elseif active(item) then a:set("halo",false) end
   elseif kind=="Wings" then
    if on then a:patch({wings=true,wingStyle=item.name}) elseif active(item) then a:set("wings",false) end
   else
@@ -731,16 +726,9 @@ local function visualsHub(a,kind,ui)
   ed.page:on(editorButton.Activated,function() a.catalogEditors[kind]=not a.catalogEditors[kind];buildEditor();ui:sync() end)
   if a.catalogEditors[kind] then
    if kind=="Halos" then
-    if item.classic then
-     ed:colorPicker("haloColor")
-     for _,k in {"haloRadius","haloHeight","haloSpin","haloRainbow","haloDetail","haloWalk","haloGlow"} do ed:control(k) end
-    else
-     local k=item.key;ed:colorPicker(k.."Color");ed:colorPicker(k.."Secondary")
-     for _,suffix in {"Radius","Height","Spin","Opacity","Glow","Thickness","Count","Tilt"} do ed:control(k..suffix) end
-    end
-    ed:chips({"Disable all halos"},function()
-     local patch={halo=false};for i in S.haloV2Styles do patch["haloV2"..i.."Enabled"]=false end;a:patch(patch)
-    end,1)
+    ed:colorPicker("haloColor")
+    for _,k in {"haloRadius","haloHeight","haloSpin","haloRainbow","haloDetail","haloWalk","haloGlow"} do ed:control(k) end
+    ed:chips({"Disable all halos"},function() a:set("halo",false) end,1)
    elseif kind=="Wings" then ed:group("Wings",{wingStyle=true,wings=true})
    else
     ed:group("Ambient",{starfallA=true,starfallB=true,bloom=true,worldBloomSize=true,worldExposure=true})

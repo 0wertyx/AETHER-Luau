@@ -47,7 +47,6 @@ local function is(style,...)
  return false
 end
 local wingFigures={["Prism Wings"]=3,["Triad Wings"]=3,["Hex Wings"]=6,["Star Wings"]=10,["Orbital Wings"]=16,["Diamond Wings"]=4}
-local haloFigures={Triangle=3,Square=4,Pentagon=5,Hexagon=6,Octagon=8,Star=10,["Double Diamond"]=4,Infinity=40}
 local function outlinePoint(index,sides,radius,star,phase)
  local angle=phase+index/sides*math.pi*2
  local r=radius*(if star and index%2==1 then .48 else 1)
@@ -113,52 +112,10 @@ local function config(detail)
  elseif detail=="Ultra" then return 15,9,48,32
  else return 11,7,36,24 end
 end
--- Original outlined geometry, independently layered over the legacy halo.
-local function haloV2Paths(index,count)
- local paths={}
- local function ring(x,z,r,y,segments)
-  local pts={}
-  for i=0,segments do local t=i/segments*math.pi*2;pts[#pts+1]=Vector3.new(x+math.cos(t)*r,y,z+math.sin(t)*r) end
-  paths[#paths+1]=pts
- end
- local function triangle(x,z,r,rot,y)
-  local pts={}
-  for i=0,3 do local t=rot+i/3*math.pi*2;pts[#pts+1]=Vector3.new(x+math.cos(t)*r,y,z+math.sin(t)*r) end
-  paths[#paths+1]=pts
- end
- if index==1 or index==6 then
-  for n=1,count do
-   local t=(n-1)/count*math.pi*2
-   local r=if n%2==0 then .65 else 1.03
-   local size=if n%2==0 then .24 else .43
-   triangle(math.cos(t)*r,math.sin(t)*r,size,t+math.pi*.4,if index==6 then (n%3-1)*.16 else 0)
-  end
- elseif index==2 or index==3 then
-  ring(0,0,1.02,0,32);ring(0,0,.78,0,32)
-  if index==3 then ring(0,0,.84,.28,28);ring(0,0,.65,.28,28) end
- elseif index==4 or index==5 then
-  local n=if index==5 then count-1 else count
-  if index==5 then ring(0,0,.29,0,16);ring(0,0,.19,0,16) end
-  for j=1,n do
-   local t=(j-1)/n*math.pi*2
-   local orbit=if index==5 then .68 else .96
-   local x,z=math.cos(t)*orbit,math.sin(t)*orbit
-   local y=if index==4 then math.sin(t*2)*.13 else 0
-   ring(x,z,.30,y,16);ring(x,z,.20,y,16)
-  end
- else
-  ring(0,0,1,0,32)
-  for n=1,count do
-   local t=(n-1)/count*math.pi*2;local delta=math.pi/count
-   paths[#paths+1]={Vector3.new(math.cos(t-delta),0,math.sin(t-delta)),Vector3.new(math.cos(t)*1.10,.45,math.sin(t)*1.10),Vector3.new(math.cos(t+delta),0,math.sin(t+delta))}
-  end
- end
- return paths
-end
 function A.new(parent,preview)
  return setmetatable({
-  parent=parent,preview=preview,feathers={},trims={},beads={},ornaments={},
-  parts={},frames={},geoWings={},geoHalos={},haloV2={},sketchEdges={},diamonds={},diamondTime={},key="",paintAt=-1,walk=0,phase=0,lastAt=nil
+  parent=parent,preview=preview,feathers={},trims={},
+  parts={},frames={},geoWings={},sketchEdges={},diamonds={},diamondTime={},key="",paintAt=-1,walk=0,phase=0,lastAt=nil
  },A)
 end
 function A:clear()
@@ -168,8 +125,8 @@ function A:clear()
  self.root=nil;self.highlight=nil;self.emitter=nil;self.trail=nil;self.light=nil;self.neonEnergy=0;self.neonHP=nil
  self.meshWing=nil;self.meshHalo=nil;self.meshWingTemplate=nil;self.meshHaloTemplate=nil;self.meshStatus=nil
  self.key="";self.char=nil;self.lastAt=nil;self.walk=0;self.phase=0;self.glowKey=nil;self.bindSettings=nil;self.bindBody=nil;self.bindHead=nil;self.settings=nil
- table.clear(self.feathers);table.clear(self.trims);table.clear(self.beads)
- table.clear(self.ornaments);table.clear(self.parts);table.clear(self.frames);table.clear(self.geoWings);table.clear(self.geoHalos);table.clear(self.haloV2);table.clear(self.sketchEdges);table.clear(self.diamonds);table.clear(self.diamondTime)
+ table.clear(self.feathers);table.clear(self.trims)
+ table.clear(self.parts);table.clear(self.frames);table.clear(self.geoWings);table.clear(self.sketchEdges);table.clear(self.diamonds);table.clear(self.diamondTime)
 end
 function A:add(partInstance)
  partInstance:SetAttribute("AetherEmissive",partInstance.Material==Enum.Material.Neon)
@@ -183,13 +140,9 @@ function A:bind(char,body,head,s)
  local sameTemplates=self.meshWingTemplate==wt and self.meshHaloTemplate==ht
  if self.bindSettings==s and self.bindBody==body and self.bindHead==head and sameTemplates and (not self.root or self.root.Parent) then self.meshStatus=status;return end
  local wdetail=s.wingDetail or "High";local hdetail=s.haloDetail or "High"
- local v2Key={};local hasV2=false
- for i in S.haloV2Styles do local k="haloV2"..i
-  if s[k.."Enabled"] then hasV2=true;table.insert(v2Key,k..":"..tostring(s[k.."Count"])) end
- end
  local key=table.concat({tostring(s.wings),s.wingStyle,wdetail,
-  tostring(s.halo),s.haloStyle,hdetail,tostring(s.neon),tostring(s.aura),tostring(s.trail),table.concat(v2Key,",")},"/")
- if not (char and body and head) or not(s.wings or s.halo or hasV2 or s.neon or s.aura or s.trail or s.redDiamond or s.blueDiamond) then
+  tostring(s.halo),s.haloStyle,hdetail,tostring(s.neon),tostring(s.aura),tostring(s.trail)},"/")
+ if not (char and body and head) or not(s.wings or s.halo or s.neon or s.aura or s.trail or s.redDiamond or s.blueDiamond) then
   if self.root then self:clear() end
   self.bindSettings=s;self.bindBody=body;self.bindHead=head;return
  end
@@ -261,53 +214,6 @@ function A:bind(char,body,head,s)
    end
   end
  end
- if hd then
-  -- Published halo mesh; no segmented replacement.
- elseif s.halo and haloFigures[s.haloStyle] then
-  local sides=haloFigures[s.haloStyle]
-  if s.haloStyle=="Infinity" then sides=if hdetail=="Balanced" then 24 elseif hdetail=="Ultra" then 48 else 40 end
-  for ring=1,(if s.haloStyle=="Double Diamond" then 2 else 1) do
-   local edges={}
-   for i=1,sides do edges[i]=self:add(part(self.root,"GeometricHaloEdge",Vector3.one,Enum.PartType.Cylinder,true)) end
-   table.insert(self.geoHalos,{ring=ring,edges=edges,sides=sides})
-  end
-  for i=1,math.min(sides,8) do
-   local p=self:add(part(self.root,"HaloOrbitGem",Vector3.one,Enum.PartType.Block,true))
-   table.insert(self.ornaments,{p=p,index=i,count=math.min(sides,8)})
-  end
- elseif s.halo then
-  local _,_,outer,inner=config(hdetail)
-  local second=is(s.haloStyle,"Binary","Double Ring","Solar","Lunar","Orbitals","Prism","Eclipse","Lotus","Void","Celestial","Stellaris","Cosmic")
-  local third=is(s.haloStyle,"Stellaris","Cosmic")
-  for ring,count in {outer,if second then inner else 0,if third then inner else 0} do
-   for index=1,count do
-    local p=self:add(part(self.root,"HaloSegment",Vector3.one,Enum.PartType.Cylinder,true))
-    table.insert(self.beads,{p=p,ring=ring,index=index,count=count})
-   end
-  end
-  local ornaments=if hdetail=="Ultra" then 16 elseif hdetail=="Balanced" then 8 else 12
-  for i=1,ornaments do
-   local style=s.haloStyle
-   local p=self:add(part(self.root,"HaloGem",Vector3.one,if is(style,"Starfall","Lotus","Comet","Celestial","Cosmic") then Enum.PartType.Ball else Enum.PartType.Block,true))
-   table.insert(self.ornaments,{p=p,index=i,count=ornaments})
-  end
- end
- for index in S.haloV2Styles do
-  local k="haloV2"..index
-  if s[k.."Enabled"] then
-   local layer={index=index,paths={},vertical=0,horizontal=0}
-   for _,points in haloV2Paths(index,s[k.."Count"]) do
-    for _,p in points do
-     layer.vertical=math.max(layer.vertical,math.abs(p.Y))
-     layer.horizontal=math.max(layer.horizontal,Vector2.new(p.X,p.Z).Magnitude)
-    end
-    local edges={}
-    for i=1,#points-1 do edges[i]=self:add(part(self.root,"HaloV2Outline",Vector3.one,Enum.PartType.Cylinder,true)) end
-    table.insert(layer.paths,{points=points,edges=edges})
-   end
-   table.insert(self.haloV2,layer)
-  end
- end
  if s.neon then self.highlight=U.new("Highlight",{Name="Neon",Adornee=char,DepthMode=Enum.HighlightDepthMode.Occluded},self.root) end
  if not self.preview and (s.neon or s.aura or s.trail) then
   local a=self.scope:add(U.new("Attachment",{Name="AetherEmitter",Position=Vector3.new(0,.5,.5)},body))
@@ -366,11 +272,9 @@ function A:step(char,s,t)
  if s.reduce then walk=0 end
  local walkPower=(s.walkIntensity or 65)/100
  local wingWalk=if s.wingWalk==false then 0 else walk*walkPower
- local haloWalk=if s.haloWalk==false then 0 else walk*walkPower
  local scale=s.wingSpan/100*math.clamp(body.Size.X/2,.65,1.5)
  local beat=math.sin(time*s.wingBeat*.032)*.17
  local gait=math.sin(self.phase)*wingWalk
- local bob=math.abs(math.sin(self.phase))*haloWalk
  local mount=body.CFrame*CFrame.new(0,.17,body.Size.Z*.6+.08)
  if self.meshWing then Meshes.step(self.meshWing,char,body,head,s,time,walk) end
  if self.meshHalo then Meshes.step(self.meshHalo,char,body,head,s,time,walk) end
@@ -503,98 +407,6 @@ function A:step(char,s,t)
   f.p.Size=Vector3.new(.09,.09,.09)*scale
   submit(f.p,a*CFrame.new(f.side*(.38+v*1.65)*scale,(-.19+v*.3)*scale,.42*scale))
  end
- local haloY=s.haloHeight/100+.07
-  +math.sin(time*1.8)*.045
-  +bob*.11
- local stackTop=head.Size.Y*.5+.12
- if s.halo then stackTop=math.max(stackTop,haloY+1.4*s.haloRadius/100+.55) end
- for _,layer in self.haloV2 do
-  local k="haloV2"..layer.index
-  local radius=s[k.."Radius"]/100
-  local phase=time*s[k.."Spin"]*.012
-  local tilt=math.rad(s[k.."Tilt"])
-  local extent=radius*(layer.vertical+layer.horizontal*math.abs(math.sin(tilt)))+.045*s[k.."Thickness"]/100
-  local height=math.max(s[k.."Height"]/100+math.sin(time*1.8)*.035,stackTop+.12+extent)
-  stackTop=height+extent
-  local basis=head.CFrame*CFrame.new(0,height,0)*CFrame.Angles(tilt,phase,0)
-  local primary,secondary=U.hex(s[k.."Color"]),U.hex(s[k.."Secondary"])
-  local opacity=s[k.."Opacity"]/100
-  local glow=s[k.."Glow"]/100
-  local thick=.045*s[k.."Thickness"]/100
-  for j,path in layer.paths do
-   local col=primary:Lerp(secondary,(j-1)/math.max(1,#layer.paths-1))
-   for i,edge in path.edges do
-    local x=basis:PointToWorldSpace(path.points[i]*radius)
-    local y=basis:PointToWorldSpace(path.points[i+1]*radius)
-    segment(edge,x,y,thick)
-    edge.Color=col
-    edge.Transparency=1-opacity
-    edge.Material=if glow>.15 then Enum.Material.Neon else Enum.Material.SmoothPlastic
-    if glow>.15 then edge.Color=col:Lerp(Color3.new(1,1,1),glow*.23) end
-   end
-  end
- end
- local hRadius=s.haloRadius/100
- for _,g in self.geoHalos do
-  local spin=time*s.haloSpin*.012*(if g.ring==2 then -1 else 1)
-  local r=hRadius*(if g.ring==2 then .65 else 1)
-  local basis=head.CFrame*CFrame.new(0,haloY+(g.ring-1)*.12,0)*CFrame.Angles(.12+math.sin(time*.7)*.12,spin+(g.ring-1)*math.pi/4,0)
-  local function point(i)
-   local angle=i/g.sides*math.pi*2
-   if s.haloStyle=="Infinity" then return basis:PointToWorldSpace(Vector3.new(math.sin(angle)*r*1.2,math.sin(angle*2)*.10,math.sin(angle*2)*r*.55)) end
-   local p=outlinePoint(i,g.sides,r,s.haloStyle=="Star",math.pi/2)
-   return basis:PointToWorldSpace(Vector3.new(p.X,0,p.Y))
-  end
-  local previous=point(0)
-  for i,p in g.edges do local nextPoint=point(i);segment(p,previous,nextPoint,.075);previous=nextPoint end
- end
- for _,b in self.beads do
-  local style=s.haloStyle
-  local ring=b.ring
-  local t0=(b.index-1)/b.count*math.pi*2
-  local spin=time*s.haloSpin*.012*(if ring%2==0 then -.72 else 1)
-  local a=t0+spin
-  local r=hRadius*(if ring==1 then 1 elseif ring==3 then 1.18 elseif style=="Orbitals" or style=="Stellaris" then 1.10 else .74)
-  local tilt=if style=="Stellaris" then (if ring==1 then .12 elseif ring==2 then .83 else -.83)
-   elseif style=="Cosmic" then (ring-2)*.40
-   elseif style=="Celestial" then (if ring==2 then -.32 else .12)
-   elseif style=="Orbitals" then (if ring==2 then .97 else -.19)
-   elseif style=="Lunar" then -.44
-   elseif style=="Solar" then .12
-   elseif style=="Eclipse" then (if ring==2 then -.62 else .45)
-   elseif style=="Prism" then (if ring==2 then .65 else -.35)
-   else (if ring==2 then -.17 else .07)
-  local function point(angle)
-   local rise=if style=="Spiral" then angle/math.pi*.23 elseif style=="Comet" then math.sin(angle*2)*.15 else 0
-   return Vector3.new(math.sin(angle+spin)*r,rise,math.cos(angle+spin)*r)
-  end
-  local basis=head.CFrame*CFrame.new(0,haloY+(ring-1)*.045,0)
-   *CFrame.Angles(tilt+haloWalk*math.sin(self.phase)*.11,0,0)
-  local thickness=if style=="Void" and ring==1 then .14 elseif ring==1 then .093 else .052
-  segment(b.p,basis:PointToWorldSpace(point(t0)),basis:PointToWorldSpace(point(t0+math.pi*2/b.count)),thickness)
- end
- for _,o in self.ornaments do
-  local style=s.haloStyle
-  local n=o.index
-  local a=(n-1)/o.count*math.pi*2+time*s.haloSpin*.011
-  local radius=hRadius*(if style=="Starfall" or style=="Comet" then 1.23 else .97)
-  local height=if style=="Crown" then .35
-   elseif style=="Thorns" then .24
-   elseif style=="Lotus" then .14
-   elseif style=="Solar" or style=="Celestial" then math.sin(n*1.57)*.15
-   else .06
-  local size
-  if is(style,"Crown","Thorns","Solar") then
-   size=Vector3.new(.12,if style=="Crown" then .43 else .30,.12)
-  elseif is(style,"Lotus","Starfall","Comet","Celestial","Cosmic") then
-   size=Vector3.new(.17,.25,.1)
-  else size=Vector3.new(.15,.16,.15) end
-  o.p.Size=size
-  local basis=head.CFrame*CFrame.new(0,haloY,0)*CFrame.Angles(.1,0,0)
-   *CFrame.Angles(0,a,0)*CFrame.new(0,height,radius)
-   *CFrame.Angles(if style=="Lotus" then .66 else 0,0,a)
-  submit(o.p,basis)
- end
  if t-self.paintAt>=.09 or self.settings~=s then
   self.settings=s;self.paintAt=t
   local accent=U.hex(s.secondary)
@@ -609,21 +421,9 @@ function A:step(char,s,t)
    f.tip.Color=color:Lerp(accent,if f.sharp then .42 else .23)
   end
   for _,f in self.trims do f.p.Color=accent:Lerp(wingColor,f.index*.1) end
-  local haloColor=U.hex(s.haloColor)
-  for _,g in self.geoWings do
+    for _,g in self.geoWings do
    for i,p in g.edges do p.Color=if s.wingRainbow then Color3.fromHSV((time*.09+i/#g.edges+g.tier*.13)%1,.55,1) else wingColor:Lerp(accent,(i/#g.edges)*.6) end
    g.gem.Color=accent
-  end
-  for _,g in self.geoHalos do
-   for i,p in g.edges do p.Color=if s.haloRainbow then Color3.fromHSV((time*.10+i/#g.edges)%1,.55,1) else haloColor:Lerp(accent,i/#g.edges*.5) end
-  end
-  for _,b in self.beads do
-   b.p.Color=if s.haloRainbow then Color3.fromHSV((time*.1+b.index/b.count+(.23*(b.ring-1)))%1,.58,1)
-    else (if s.haloStyle=="Void" and b.ring==1 then haloColor:Lerp(Color3.fromRGB(24,18,37),.85) else haloColor:Lerp(accent,if b.ring==3 then .72 elseif b.ring==2 then .46 else .12))
-  end
-  for _,o in self.ornaments do
-   o.p.Color=if s.haloRainbow then Color3.fromHSV((time*.1+o.index/o.count)%1,.5,1)
-    else accent:Lerp(haloColor,.53)
   end
    if self.emitter then
    self.emitter.Color=ColorSequence.new(U.hex(s.auraColor),accent)
@@ -3350,11 +3150,27 @@ M.assets={
  ["Eclipse"]={meshes={108625115850592,133260259020260,74023831300180},textures={126654568208788,116819015769760,122925467579339},kind="halo"},
  ["Orbitals"]={meshes={125661136252203,91226304203372,111031547823674},textures={98043898308709,91853338352686,83836233870065},kind="halo"},
  ["Starfall"]={meshes={118931825114679,133695455969902,127201560892492},textures={105920818057516,76653719795423,134642220671524},kind="halo"},
+ ["Aether Crown"]={meshes={118796472079962},textures={75020033092506},kind="halo"},
+ ["Binary"]={meshes={130966243908099},textures={75020033092506},kind="halo"},
+ ["Classic Ring"]={meshes={139154370204514},textures={75020033092506},kind="halo"},
+ ["Cluster Halo"]={meshes={78431255757727},textures={86203440571221},kind="halo"},
+ ["Comet"]={meshes={134458890026615},textures={77635458723939},kind="halo"},
+ ["Cosmic"]={meshes={115693184243201},textures={86203440571221},kind="halo"},
+ ["Double Diamond"]={meshes={99225929902162},textures={75020033092506},kind="halo"},
+ ["Fallen Fragments"]={meshes={103625728312236},textures={107732817290356},kind="halo"},
+ ["Hexagon"]={meshes={90516057382091},textures={77635458723939},kind="halo"},
+ ["Lunar"]={meshes={112825241648776},textures={107732817290356},kind="halo"},
+ ["Octagon"]={meshes={122862754705455},textures={86203440571221},kind="halo"},
+ ["Prism"]={meshes={106288317518306},textures={8744069046899},kind="halo"},
+ ["Ring"]={meshes={73852746848815},textures={107732817290356},kind="halo"},
+ ["Spiral"]={meshes={123105999068410},textures={77635458723939},kind="halo"},
+ ["Star"]={meshes={110290319937125},textures={107732817290356},kind="halo"},
+ ["Void"]={meshes={91773872454573},textures={77635458723939},kind="halo"},
 }
 local widths={Kagune=6.5,Seraphim=7.5,Astral=7.5,Phoenix=7.5,Raven=7.5,Butterfly=7.5,["Crystal Wing"]=7.5,Celestial=2.5,Stellaris=2.7,Crown=2.5,Eclipse=2.7,Orbitals=2.7,Starfall=2.7}
 for name,def in pairs(M.assets) do
  def.name=if name=="Kagune" then "Rinkaku" else name
- def.width=widths[name]
+ def.width=widths[name] or 2.7
  def.yaw=if def.kind=="halo" then 0 else 180
 end
 local function rig(mesh,part,center,index,kind)
@@ -3512,7 +3328,7 @@ function M.step(record,char,body,head,s,time,walk)
   local speed=math.max(0,(s.haloSpin or 75)/75)
   if not still then record.haloPhase=((record.haloPhase or 0)+dt*speed*.95)%(math.pi*2) end
   local a=if still then 0 else (record.haloPhase or 0)
-  local orbital=def.name=="Stellaris" or def.name=="Orbitals" or def.name=="Eclipse"
+  local orbital=def.name=="Stellaris" or def.name=="Orbitals" or def.name=="Eclipse" or def.name=="Cosmic" or def.name=="Cluster Halo" or def.name=="Fallen Fragments"
   local tilt=if orbital then .12 else .055
   local bob=if still then 0 else math.sin(a*2)*.055
   target=head.CFrame*CFrame.new(0,y+bob,0)
@@ -3548,7 +3364,7 @@ function M.step(record,char,body,head,s,time,walk)
     local index=r.ring or r.depth
     local a=record.haloPhase or 0
     local q=a+index*1.35
-    local orbital=def.name=="Stellaris" or def.name=="Orbitals" or def.name=="Eclipse"
+    local orbital=def.name=="Stellaris" or def.name=="Orbitals" or def.name=="Eclipse" or def.name=="Cosmic" or def.name=="Cluster Halo" or def.name=="Fallen Fragments"
     if orbital then
      tf=CFrame.Angles(math.sin(q)*.16,math.sin(q*.9)*.12,math.cos(q)*.12)
     else
@@ -6447,10 +6263,7 @@ end
 local function cosmeticSettings(source,item,kind)
  local s=S.copy(source)
  s.wings=false;s.halo=false;s.neon=false;s.aura=false;s.trail=false;s.redDiamond=false;s.blueDiamond=false
- for i in S.haloV2Styles do s["haloV2"..i.."Enabled"]=false end
- if kind=="Halos" then
-  if item.classic then s.halo=true;s.haloStyle=item.name
-  else s[item.key.."Enabled"]=true end
+ if kind=="Halos" then s.halo=true;s.haloStyle=item.name
  else s.wings=true;s.wingStyle=item.name end
  return s
 end
@@ -6584,7 +6397,6 @@ end
 local function visualsHub(a,kind,ui)
  local items={}
  if kind=="Halos" then
-  for i,style in S.haloV2Styles do items[#items+1]={id="layer:"..i,name=style,key="haloV2"..i} end
   for _,style in S.defs.haloStyle.min do items[#items+1]={id="classic:"..style,name=style,classic=true} end
  elseif kind=="Wings" then
   for _,style in S.defs.wingStyle.min do items[#items+1]={id=style,name=style} end
@@ -6599,14 +6411,13 @@ local function visualsHub(a,kind,ui)
  for _,item in items do if item.id==a.catalogSelection[kind] then selected=item;break end end
  local function active(item)
   local s=a.s
-  if kind=="Halos" then return if item.classic then s.halo and s.haloStyle==item.name else s[item.key.."Enabled"] end
+  if kind=="Halos" then return s.halo and s.haloStyle==item.name end
   if kind=="Wings" then return s.wings and s.wingStyle==item.name end
   return s.ambient and s.skyA==item.sky[2] and s.skyB==item.sky[3] and s.skyC==item.sky[4]
  end
  local function equip(item,on)
   if kind=="Halos" then
-   if item.classic then if on then a:patch({halo=true,haloStyle=item.name}) elseif active(item) then a:set("halo",false) end
-   else a:set(item.key.."Enabled",on) end
+   if on then a:patch({halo=true,haloStyle=item.name}) elseif active(item) then a:set("halo",false) end
   elseif kind=="Wings" then
    if on then a:patch({wings=true,wingStyle=item.name}) elseif active(item) then a:set("wings",false) end
   else
@@ -6674,16 +6485,9 @@ local function visualsHub(a,kind,ui)
   ed.page:on(editorButton.Activated,function() a.catalogEditors[kind]=not a.catalogEditors[kind];buildEditor();ui:sync() end)
   if a.catalogEditors[kind] then
    if kind=="Halos" then
-    if item.classic then
-     ed:colorPicker("haloColor")
-     for _,k in {"haloRadius","haloHeight","haloSpin","haloRainbow","haloDetail","haloWalk","haloGlow"} do ed:control(k) end
-    else
-     local k=item.key;ed:colorPicker(k.."Color");ed:colorPicker(k.."Secondary")
-     for _,suffix in {"Radius","Height","Spin","Opacity","Glow","Thickness","Count","Tilt"} do ed:control(k..suffix) end
-    end
-    ed:chips({"Disable all halos"},function()
-     local patch={halo=false};for i in S.haloV2Styles do patch["haloV2"..i.."Enabled"]=false end;a:patch(patch)
-    end,1)
+    ed:colorPicker("haloColor")
+    for _,k in {"haloRadius","haloHeight","haloSpin","haloRainbow","haloDetail","haloWalk","haloGlow"} do ed:control(k) end
+    ed:chips({"Disable all halos"},function() a:set("halo",false) end,1)
    elseif kind=="Wings" then ed:group("Wings",{wingStyle=true,wings=true})
    else
     ed:group("Ambient",{starfallA=true,starfallB=true,bloom=true,worldBloomSize=true,worldExposure=true})
@@ -7580,23 +7384,10 @@ end
 toggle("Character","walkAnimation","Custom walking animation",false);choice("Character","motionPlayback","Animation playback","Local",{"Local","Replicated"});choice("Character","walkStyle","Walking style","Natural",{"Natural","Heroic","Floating","Bouncy","Glide","Ethereal","Toy","Robot","Ninja","Bubbly","Stylish","Mage","Levitation","Oldschool","Vampire","Astronaut","Zombie","Cartoony",
  "Angel Glide","Bat Swoop","Mermaid Drift","Serpent Slither","Cartwheel Flow","Rubberhose","Dream Sleep","Plushie","Cat Paws","Shy Kawaii","Gymnast","Skip Hop","Reindeer Prance","Fighter","Harpy Glide","Godly Aura","Wavy Expressive","Retro Zombie","Tsundere","Doll Walk","Skater","Little Duck","Floating Head","Dark Aura","Anime Hero","Headless Float"});range("Character","walkIntensity","Walking intensity %",65,0,100);text("Character","motionStudioConfig","Motion Studio configuration","",2048);toggle("Character","aura","Aura particles",false);toggle("Character","trail","Motion trail",false);range("Character","auraRate","Emission / second",12,1,45);range("Character","trailLife","Trail lifetime (ms)",400,80,1300);color("Character","auraColor","Aura color","C4A3FF")
 toggle("Wings","wings","Show wings",false);choice("Wings","wingStyle","Silhouette","Seraph",{"Seraph","Blade","Sylph","Phoenix","Frost","Butterfly","Raven","Celestial","Crystal","Dusk","Petal","Storm","Royal","Eclipse","Prism Wings","Triad Wings","Hex Wings","Star Wings","Orbital Wings","Diamond Wings","Geo Bloom","Kagune","Seraphim","Burnt Fallen","Knife Wing","Crystal Wing","Astral","Fallen"});range("Wings","wingSpan","Span %",100,50,175);range("Wings","wingSweep","Sweep (degrees)",24,-25,65);range("Wings","wingBeat","Flap speed %",90,0,200);color("Wings","wingColor","Feather color","B49BFF");toggle("Wings","wingRainbow","Prismatic feathers",false);choice("Wings","wingDetail","Feather detail","High",{"Balanced","High","Ultra"});toggle("Wings","wingWalk","Walking wing reaction",true);toggle("Wings","sketchColors","Original sketch palette",true);range("Wings","sketchGlow","Wing neon glow %",80,0,100);range("Wings","sketchMotion","Floating motion %",70,0,150);toggle("Wings","redDiamond","Red rotating diamond",false);toggle("Wings","blueDiamond","Blue rotating diamond",false);range("Wings","diamondSpeed","Diamond rotation %",100,0,200);range("Wings","diamondSize","Diamond size %",100,50,175);toggle("Wings","diamondEcho","Diamond rotation echoes",true)
-toggle("Halos","halo","Show halo",false);choice("Halos","haloStyle","Orbit form","Ring",{"Ring","Binary","Crown","Double Ring","Spiral","Starfall","Solar","Lunar","Orbitals","Thorns","Prism","Eclipse","Comet","Lotus","Triangle","Square","Pentagon","Hexagon","Octagon","Star","Double Diamond","Infinity","Void","Celestial","Stellaris","Cosmic"});range("Halos","haloRadius","Radius %",88,45,175);range("Halos","haloHeight","Height above head %",105,55,220);range("Halos","haloSpin","Orbit speed %",75,0,200);color("Halos","haloColor","Halo color","FFB4D6");toggle("Halos","haloRainbow","Prismatic halo",false);choice("Halos","haloDetail","Halo geometry detail","High",{"Balanced","High","Ultra"});toggle("Halos","haloWalk","Walking halo reaction",true);range("Halos","haloGlow","Halo glow %",75,0,100)
-S.haloV2Styles={"Prism Shards","Classic Ring","Twin Ring","Orbit Rings","Cluster Halo","Fallen Fragments","Aether Crown"}
-S.haloV2Fields={"Enabled","Color","Secondary","Radius","Height","Spin","Opacity","Glow","Thickness","Count","Tilt"}
-for index,style in S.haloV2Styles do
- local k="haloV2"..index
- toggle("Halos",k.."Enabled",style,false)
- color("Halos",k.."Color","Primary color","D6B7FF")
- color("Halos",k.."Secondary","Secondary color","F5E5FF")
- range("Halos",k.."Radius","Size %",100,40,200)
- range("Halos",k.."Height","Height %",125,50,250)
- range("Halos",k.."Spin","Rotation speed %",25,0,200)
- range("Halos",k.."Opacity","Opacity %",100,0,100)
- range("Halos",k.."Glow","Neon glow %",75,0,100)
- range("Halos",k.."Thickness","Outline thickness %",100,30,250)
- range("Halos",k.."Count","Shape count",if index==5 then 7 else 8,3,12)
- range("Halos",k.."Tilt","Tilt degrees",0,-60,60)
-end
+toggle("Halos","halo","Show halo",false);choice("Halos","haloStyle","Orbit form","Ring",{"Ring","Classic Ring","Binary","Crown","Aether Crown","Spiral","Starfall","Lunar","Orbitals","Prism","Eclipse","Comet","Hexagon","Octagon","Star","Double Diamond","Void","Celestial","Stellaris","Cosmic","Cluster Halo","Fallen Fragments"});range("Halos","haloRadius","Radius %",88,45,175);range("Halos","haloHeight","Height above head %",105,55,220);range("Halos","haloSpin","Orbit speed %",75,0,200);color("Halos","haloColor","Halo color","FFB4D6");toggle("Halos","haloRainbow","Prismatic halo",false);choice("Halos","haloDetail","Halo geometry detail","High",{"Balanced","High","Ultra"});toggle("Halos","haloWalk","Walking halo reaction",true);range("Halos","haloGlow","Halo glow %",75,0,100)
+-- Old layered halo settings are retired; migration below reads supported styles.
+S.haloV2Styles={}
+local legacyHaloNames={[2]="Classic Ring",[5]="Cluster Halo",[6]="Fallen Fragments",[7]="Aether Crown"}
 toggle("Neon","neon","Character outline",false);range("Neon","neonFill","Body tint %",10,0,65);range("Neon","neonLight","Light intensity %",40,0,100);color("Neon","neonColor","Neon color","AB87FF");toggle("Neon","neonRainbow","Rainbow neon",false);choice("Neon","neonMotion","Neon animation","Breathe",{"Solid","Breathe","Aurora","Heartbeat","Flow","Reactive"});range("Neon","neonMotionSpeed","Neon animation speed %",90,0,180);range("Neon","neonMotionStrength","Neon animation intensity %",65,0,100);range("Neon","neonRange","Light radius (studs)",9,2,20);toggle("Neon","visualBloom","Legacy bloom (inactive)",false);range("Neon","visualBloomStrength","Visual bloom strength %",70,0,100);range("Neon","visualBloomRadius","Visual bloom radius",28,8,56)
 toggle("Ambient","ambient","Apply local atmosphere",false);color("Ambient","skyA","High sky","282057");color("Ambient","skyB","Horizon","8C70C2");color("Ambient","skyC","Ground light","EAB6CD");range("Ambient","fog","Fog density %",35,0,90);range("Ambient","bloom","Legacy bloom (inactive)",0,0,100);range("Ambient","time","Time (tenths of an hour)",166,0,239);range("Ambient","light","Brightness %",105,25,180);range("Ambient","saturation","Saturation %",9,-85,85);range("Ambient","blur","Depth blur",0,0,16);range("Ambient","fade","Atmosphere fade (ms)",700,0,3500);range("Ambient","worldContrast","Contrast %",0,-80,80);range("Ambient","worldExposure","Exposure %",0,-100,100);range("Ambient","worldGlare","Atmospheric glare %",0,0,100);range("Ambient","worldRays","Sun rays %",0,0,100);range("Ambient","worldFocus","Depth of field %",0,0,100);range("Ambient","worldFocusDistance","Focus distance (studs)",60,8,250);range("Ambient","worldBloomSize","Bloom radius",26,0,56);toggle("Ambient","starfall","Falling shapes",false);choice("Ambient","starfallShape","Falling shape","Rounded Star",{"Mixed","Rounded Star","Soft Star","Sparkle","Long Sparkle","Six Point Star","Eight Point Star","Circle","Rounded Square","Diamond","Rounded Triangle","Rounded Hexagon","Rounded Pentagon","Heart"});range("Ambient","starfallRotation","Star rotation (degrees/sec)",8,0,25);choice("Ambient","starfallMaterial","Star material","Neon",{"Neon","Glass","SmoothPlastic","Metal"});range("Ambient","starfallCount","Star count",8,1,16);range("Ambient","starfallSpeed","Fall speed (studs/sec)",35,10,90);range("Ambient","starfallSize","Star size (tenths of stud)",18,5,40);range("Ambient","starfallOpacity","Star opacity %",85,10,100);range("Ambient","starfallGlow","Star neon glow %",80,0,100);toggle("Ambient","starfallTail","Star streaks",true);toggle("Ambient","starfallRainbow","Rainbow stars",false);color("Ambient","starfallA","Star color start","E5D1FF");color("Ambient","starfallB","Star color end","83CFFF")
 toggle("Indicators","indicators","Directional indicators",true);choice("Indicators","shape","Indicator shape","Soft Triangle",S.shapes);range("Indicators","size","Size (px)",31,14,72);range("Indicators","corners","Corner softness %",30,0,100);range("Indicators","edge","Distance from edges %",11,4,30);range("Indicators","turn","Rotation smoothing (ms)",180,0,800);range("Indicators","ink","Neon intensity %",60,0,100);range("Indicators","spread","Neon spread (px)",6,0,18);range("Indicators","arrowAlpha","Opacity %",95,10,100);range("Indicators","arrowSpeed","Animation speed %",100,40,220);color("Indicators","arrowA","Gradient start","BFA2FF");color("Indicators","arrowB","Gradient end","FF9ECE");toggle("Indicators","arrowRainbow","Rainbow gradient",false);toggle("Indicators","pulse","Pulsation",true);choice("Indicators","labels","Arrow labels","Both",{"Off","Name","Distance","Both"});toggle("Indicators","nearby","Nearby nameplates",false);range("Indicators","reach","Tracking range (studs)",800,50,2500)
@@ -7857,6 +7648,25 @@ function S.settings(v,group)
   local d=S.defs[k];if not d or (group and d.group~=group) then continue end
   local ok,value=pcall(S.value,k,x)
   if ok then r[k]=value;count+=1 end
+ end
+ if not group or group=="Halos" then
+  if v.halo==true and v.haloStyle~=nil and not table.find(S.defs.haloStyle.min,v.haloStyle) then
+   r.halo=false;r.haloStyle="Ring"
+  end
+  if not r.halo then
+   for _,i in ipairs({2,5,6,7}) do
+    local k="haloV2"..i
+    if v[k.."Enabled"]==true then
+     r.halo=true;r.haloStyle=legacyHaloNames[i]
+     local mapping={Radius="haloRadius",Height="haloHeight",Spin="haloSpin",Color="haloColor"}
+     for suffix,key in pairs(mapping) do
+      local ok,value=pcall(S.value,key,v[k..suffix])
+      if ok then r[key]=value end
+     end
+     break
+    end
+   end
+  end
  end
  return r
 end

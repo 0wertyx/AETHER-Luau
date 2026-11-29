@@ -15,11 +15,27 @@ M.assets={
  ["Eclipse"]={meshes={108625115850592,133260259020260,74023831300180},textures={126654568208788,116819015769760,122925467579339},kind="halo"},
  ["Orbitals"]={meshes={125661136252203,91226304203372,111031547823674},textures={98043898308709,91853338352686,83836233870065},kind="halo"},
  ["Starfall"]={meshes={118931825114679,133695455969902,127201560892492},textures={105920818057516,76653719795423,134642220671524},kind="halo"},
+ ["Aether Crown"]={meshes={118796472079962},textures={75020033092506},kind="halo"},
+ ["Binary"]={meshes={130966243908099},textures={75020033092506},kind="halo"},
+ ["Classic Ring"]={meshes={139154370204514},textures={75020033092506},kind="halo"},
+ ["Cluster Halo"]={meshes={78431255757727},textures={86203440571221},kind="halo"},
+ ["Comet"]={meshes={134458890026615},textures={77635458723939},kind="halo"},
+ ["Cosmic"]={meshes={115693184243201},textures={86203440571221},kind="halo"},
+ ["Double Diamond"]={meshes={99225929902162},textures={75020033092506},kind="halo"},
+ ["Fallen Fragments"]={meshes={103625728312236},textures={107732817290356},kind="halo"},
+ ["Hexagon"]={meshes={90516057382091},textures={77635458723939},kind="halo"},
+ ["Lunar"]={meshes={112825241648776},textures={107732817290356},kind="halo"},
+ ["Octagon"]={meshes={122862754705455},textures={86203440571221},kind="halo"},
+ ["Prism"]={meshes={106288317518306},textures={8744069046899},kind="halo"},
+ ["Ring"]={meshes={73852746848815},textures={107732817290356},kind="halo"},
+ ["Spiral"]={meshes={123105999068410},textures={77635458723939},kind="halo"},
+ ["Star"]={meshes={110290319937125},textures={107732817290356},kind="halo"},
+ ["Void"]={meshes={91773872454573},textures={77635458723939},kind="halo"},
 }
 local widths={Kagune=6.5,Seraphim=7.5,Astral=7.5,Phoenix=7.5,Raven=7.5,Butterfly=7.5,["Crystal Wing"]=7.5,Celestial=2.5,Stellaris=2.7,Crown=2.5,Eclipse=2.7,Orbitals=2.7,Starfall=2.7}
 for name,def in pairs(M.assets) do
  def.name=if name=="Kagune" then "Rinkaku" else name
- def.width=widths[name]
+ def.width=widths[name] or 2.7
  def.yaw=if def.kind=="halo" then 0 else 180
 end
 local function rig(mesh,part,center,index,kind)
@@ -177,7 +193,7 @@ function M.step(record,char,body,head,s,time,walk)
   local speed=math.max(0,(s.haloSpin or 75)/75)
   if not still then record.haloPhase=((record.haloPhase or 0)+dt*speed*.95)%(math.pi*2) end
   local a=if still then 0 else (record.haloPhase or 0)
-  local orbital=def.name=="Stellaris" or def.name=="Orbitals" or def.name=="Eclipse"
+  local orbital=def.name=="Stellaris" or def.name=="Orbitals" or def.name=="Eclipse" or def.name=="Cosmic" or def.name=="Cluster Halo" or def.name=="Fallen Fragments"
   local tilt=if orbital then .12 else .055
   local bob=if still then 0 else math.sin(a*2)*.055
   target=head.CFrame*CFrame.new(0,y+bob,0)
@@ -213,7 +229,7 @@ function M.step(record,char,body,head,s,time,walk)
     local index=r.ring or r.depth
     local a=record.haloPhase or 0
     local q=a+index*1.35
-    local orbital=def.name=="Stellaris" or def.name=="Orbitals" or def.name=="Eclipse"
+    local orbital=def.name=="Stellaris" or def.name=="Orbitals" or def.name=="Eclipse" or def.name=="Cosmic" or def.name=="Cluster Halo" or def.name=="Fallen Fragments"
     if orbital then
      tf=CFrame.Angles(math.sin(q)*.16,math.sin(q*.9)*.12,math.cos(q)*.12)
     else
