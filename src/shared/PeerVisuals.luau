@@ -39,14 +39,15 @@ end
 function P:close()
  if self.link and self.enabled then pcall(function() self.link:FireServer("leave") end) end
  if self.connection then self.connection:Disconnect();self.connection=nil end
- self.link=nil;self.joined=false;self.enabled=false;self.sent=nil;self.pending=nil;self.lastSettings=nil;self.lastPublished=nil;self.lastPhysical=nil;self.ackMode=false;self.tiltMode=false;self.tiltAt=0;self.tiltX=0;self.tiltZ=0;self.lastAck=0;self.lastHeartbeat=0;self.sendAt=0;self.selectAt=0;self.linkAt=0;self:reset();self.received=0;self.renderErrors=0
+ self.transportStatus=nil;self.link=nil;self.joined=false;self.enabled=false;self.sent=nil;self.pending=nil;self.lastSettings=nil;self.lastPublished=nil;self.lastPhysical=nil;self.ackMode=false;self.tiltMode=false;self.tiltAt=0;self.tiltX=0;self.tiltZ=0;self.lastAck=0;self.lastHeartbeat=0;self.sendAt=0;self.selectAt=0;self.linkAt=0;self:reset();self.received=0;self.renderErrors=0
 end
 function P:connect(remote)
  self:close()
  self.link=remote;self.enabled=true;self.connectAt=os.clock()
  self.connection=remote.OnClientEvent:Connect(function(op,who,packet,poseCharacter)
   if not self.enabled or self.link~=remote then return end
-  if op=="ready" then self.joined=true;self.lastAck=os.clock();self.ackMode=who==2 or who==3;self.tiltMode=who==3;return end
+  if op=="ready" then self.joined=true;self.lastAck=os.clock();self.ackMode=who==2 or who==3;self.tiltMode=who==3;self.transportStatus=nil;return end
+  if op=="status" then if type(who)=="string" then self.transportStatus=string.sub(who,1,120) end;return end
   if op=="remove" then if typeof(who)=="Instance" and who:IsA("Player") then self:drop(who) end;return end
   if typeof(who)~="Instance" or not who:IsA("Player") or who==self.player or who.Parent~=Players then return end
   if op=="tilt" then
@@ -119,14 +120,16 @@ function P:step(s,gameMode,localMotion,dt)
   if self.link then self:close() end
   self.linkAt=0;self.status="Peer visuals OFF";return
  end
+ local remoteName=if s.peerTransport=="External" then "AetherExternalPeerVisualsV1" else "AetherPeerVisualsV1"
+ if self.link and self.link.Name~=remoteName then self:close() end
  if self.link and (self.link.Parent~=RS or (not self.joined and now-self.connectAt>=8) or (self.joined and self.ackMode and now-self.lastAck>=20)) then
   self:close();self.linkAt=now+2;self.status="Relay connection lost · retrying";return
  end
  if not self.link then
   if now<self.linkAt then return end
   self.linkAt=now+2
-  local remote=RS:FindFirstChild("AetherPeerVisualsV1")
-  if not remote or not remote:IsA("RemoteEvent") then self.status="Not connected · place relay not installed";return end
+  local remote=RS:FindFirstChild(remoteName)
+  if not remote or not remote:IsA("RemoteEvent") then self.status=if s.peerTransport=="External" then "External bridge not installed in this place" else "Not connected · place relay not installed";return end
   local ok=pcall(self.connect,self,remote)
   if not ok then self:close();self.linkAt=now+2;self.status="Relay connection failed · retrying";return end
  end
@@ -179,7 +182,7 @@ function P:step(s,gameMode,localMotion,dt)
   end
  end
  local count=0;for _ in self.peers do count+=1 end
- self.status=if self.joined then string.format("PEERS · %d connected / %d rendered | RX %d | FX errors %d",count,#self.active,self.received,self.renderErrors) else "Connecting to place relay..."
+ self.status=if self.joined then string.format("PEERS · %d connected / %d rendered | RX %d | FX errors %d",count,#self.active,self.received,self.renderErrors) else (self.transportStatus or "Connecting to "..(s.peerTransport or "Place").." relay...")
 end
 function P:restore()
  for _,entry in self.active do if entry.fx then entry.motion:restoreLive() end end

@@ -27,3 +27,10 @@ npm start
 ```
 In a second terminal, set the same secret and run `node room.mjs create`. Share only the invite, not the deployment secret or room admin token. Loopback is for testing on one computer; use an HTTPS deployment for remote participants.
 `client.mjs` provides a Node.js companion transport: explicit join, cosmetic snapshots, revision polling, retry, leave and expiry handling. It does not automatically map slots to Roblox avatars. Mapping and GUI integration are still separate work. The relay does not provide arbitrary code execution, public player discovery or gameplay control.
+
+## Optional Roblox HTTPS bridge
+Deploy the relay behind HTTPS, or start locally with `docker compose up -d --build` after setting RELAY_ADMIN_SECRET. Compose binds loopback only; an HTTPS reverse proxy or managed host is needed for Roblox access.
+Create a room using `node room.mjs create https://YOUR-HOST`. In a Roblox experience you own, sync the Rojo project and enable HTTP requests in Game Settings. Set attributes on ServerScriptService/AetherExternalPeerVisuals: EnabledRelay=true, RelayUrl=https://YOUR-HOST, RelayInvite=the private invite. Never put the invite or admin secret in ReplicatedStorage, GUI or client config.
+On both clients, Interaction → Co-op transport → External, then opt in using Share and see AETHER cosmetics.
+The bridge polls every 3 seconds, supports up to 8 active workers per game server, forwards only locally mapped opted-in avatars, and uses protocol 2 (cosmetic settings, no live tilt). Player identities never go to the HTTP service. Unknown slots are ignored. The Place transport remains available. The bridge does not work in third-party experiences without installation by the owner.
+No deployment was performed by this commit. Studio and real HTTPS end-to-end tests are required before production.

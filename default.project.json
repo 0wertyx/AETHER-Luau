@@ -25,10 +25,20 @@
         "$attributes": {
           "EnabledRelay": true
         }
+      },
+      "AetherExternalPeerVisuals": {
+        "$path": "src/server/ExternalPeerVisuals.server.luau",
+        "$attributes": {
+          "EnabledRelay": false,
+          "RelayUrl": "",
+          "RelayInvite": ""
+        }
       }
     },
     "StarterPlayer": {
-      "$properties": {"EnableMouseLockOption": false},
+      "$properties": {
+        "EnableMouseLockOption": false
+      },
       "StarterPlayerScripts": {
         "AetherClient": {
           "$path": "src/client/Aether.client.luau"
