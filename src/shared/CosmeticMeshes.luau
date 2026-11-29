@@ -156,10 +156,22 @@ function M.clone(template,def,parent)
    local name=o.Name
    local _,seg=name:match("Tendril_(%d+)_Bone_(%d+)")
    local tail=tonumber(name:match("Tendril_(%d+)")) or 1
-   local side=if name:lower():find("left",1,true) then -1 elseif name:lower():find("right",1,true) then 1 else 0
+   local side=0
    local depth=0;local p=o
-   while p:IsA("Bone") do depth+=1;p=p.Parent end
-   table.insert(bones,{bone=o,seg=tonumber(seg) or depth,tail=tail,side=side,depth=depth,ring=tonumber(name:match("Ring_(%d+)"))})
+   while p and p:IsA("Bone") do
+    depth+=1
+    if side==0 then
+     local lower=p.Name:lower()
+     if lower:find("left",1,true) or lower:match("^l_") then side=-1
+     elseif lower:find("right",1,true) or lower:match("^r_") then side=1 end
+    end
+    p=p.Parent
+   end
+   if side==0 and def.kind=="wing" then
+    local pos=model:GetPivot():PointToObjectSpace(o.WorldPosition)
+    if math.abs(pos.X)>.04 then side=if pos.X<0 then -1 else 1 end
+   end
+   table.insert(bones,{bone=o,seg=tonumber(seg) or depth,tail=tail,side=side,depth=depth,ring=tonumber(name:match("Ring_(%d+)")) or tonumber(name:match("(%d+)$"))})
   end
  end
  if #parts==0 then model:Destroy();return nil end
@@ -177,6 +189,38 @@ function M.clone(template,def,parent)
  return {model=model,def=def,parts=parts,bones=bones,scale0=model:GetScale(),width0=math.max(.001,size.X),
   release=release,lastScale=nil,lastPose=nil}
 end
+-- Each profile is a cosmetic idle/movement cycle, evaluated only for active bones.
+-- Frequency, yaw amplitude, roll amplitude, pitch amplitude, feather lag.
+local wingMotion={
+ Seraphim={1.65,.24,.09,.09,.42},
+ Astral={1.05,.12,.055,.045,.19},
+ Phoenix={2.15,.30,.13,.12,.32},
+ Raven={1.35,.27,.15,.095,.48},
+ Butterfly={4.10,.52,.045,.06,.20},
+ ["Crystal Wing"]={.85,.10,.065,.04,.16},
+ Blade={1.10,.16,.07,.055,.16},
+ ["Burnt Fallen"]={.95,.22,.12,.10,.55},
+ Celestial={1.35,.21,.10,.08,.38},
+ Frost={.95,.13,.07,.045,.18},
+ ["Knife Wing"]={1.20,.15,.075,.045,.15},
+ Petal={2.05,.30,.08,.12,.50},
+ Royal={1.20,.22,.10,.07,.35},
+ ["Star Wings"]={1.50,.18,.14,.09,.25},
+}
+-- Spin, precession, hover amplitude, skeletal articulation.
+local haloMotion={
+ Ring={.75,.025,.045,.018},["Classic Ring"]={.65,.018,.035,.012},
+ Binary={.82,.07,.05,.08},Crown={.52,.035,.04,.025},
+ ["Aether Crown"]={.45,.035,.05,.03},Spiral={1.05,.10,.065,.12},
+ Starfall={.90,.10,.085,.14},Lunar={.58,.18,.055,.08},
+ Orbitals={.70,.21,.07,.19},Prism={.84,.14,.07,.12},
+ Eclipse={.58,.17,.06,.12},Comet={1.12,.12,.085,.13},
+ Hexagon={.72,.05,.045,.04},Octagon={.68,.05,.045,.04},
+ Star={.85,.10,.06,.08},["Double Diamond"]={.90,.13,.06,.11},
+ Void={.42,.12,.065,.09},Celestial={.58,.08,.06,.07},
+ Stellaris={.84,.23,.075,.20},Cosmic={.72,.21,.08,.17},
+ ["Cluster Halo"]={.65,.12,.08,.14},["Fallen Fragments"]={.48,.19,.09,.18},
+}
 function M.step(record,char,body,head,s,time,walk)
  local def=record.def
  local model=record.model
@@ -189,21 +233,29 @@ function M.step(record,char,body,head,s,time,walk)
   model:ScaleTo(record.scale0*scale);record.lastScale=scale;record.lastTarget=nil
  end
  local still=s.reduce==true
- local phase=if still then 0 else time
+ local now=os.clock()
+ local dt=math.clamp(now-(record.motionClock or now),0,.1)
+ record.motionClock=now
+ local speed=math.max(0,if halo then (s.haloSpin or 75)/75 else (s.wingBeat or 90)/90)
+ local wp=wingMotion[def.name] or wingMotion.Seraphim
+ local hp=haloMotion[def.name] or haloMotion.Ring
+ local move=if (halo and s.haloWalk==false) or (not halo and s.wingWalk==false) then 0 else math.clamp(walk or 0,0,1)
+ local smooth=1-math.exp(-dt*8)
+ record.motionWalk=(record.motionWalk or 0)+(move-(record.motionWalk or 0))*smooth
+ move=record.motionWalk
+ if not still then
+  local freq=if halo then hp[1] elseif def.kind=="kagune" then 2.0 else wp[1]
+  record.motionPhase=(record.motionPhase or 0)+dt*speed*freq*(if halo then 1 else 1+move*.20)
+  -- Retain continuity for the different harmonics while keeping long sessions bounded.
+  if record.motionPhase>math.pi*200 then record.motionPhase-=math.pi*200 end
+ end
+ local phase=record.motionPhase or 0
  local target
  if halo then
   local y=math.max(head.Size.Y*.5+.35,(s.haloHeight or 105)/100)
-  -- Drive visible model motion even when the imported mesh has no movable bones.
-  -- Accumulate angle rather than multiplying absolute clock time by the slider.
-  local clock=os.clock()
-  local dt=math.clamp(clock-(record.haloClock or clock),0,.1)
-  record.haloClock=clock
-  local speed=math.max(0,(s.haloSpin or 75)/75)
-  if not still then record.haloPhase=((record.haloPhase or 0)+dt*speed*.95)%(math.pi*2) end
-  local a=if still then 0 else (record.haloPhase or 0)
-  local orbital=def.name=="Stellaris" or def.name=="Orbitals" or def.name=="Eclipse" or def.name=="Cosmic" or def.name=="Cluster Halo" or def.name=="Fallen Fragments"
-  local tilt=if orbital then .12 else .055
-  local bob=if still then 0 else math.sin(a*2)*.055
+  local a=if still then 0 else phase
+  local tilt=hp[2]
+  local bob=if still then 0 else math.sin(a*2)*hp[3]+math.sin(a*3)*move*.035
   target=head.CFrame*CFrame.new(0,y+bob,0)
    *CFrame.Angles(math.sin(a)*tilt,a,math.cos(a)*tilt)
  elseif def.kind=="kagune" then
@@ -216,38 +268,30 @@ function M.step(record,char,body,head,s,time,walk)
  target=target*CFrame.Angles(0,math.rad(def.yaw),0)
  if target~=record.lastTarget then model:PivotTo(target);record.lastTarget=target end
  local hz=60
- local now=os.clock()
  local changed=record.still~=still
  if not changed and (still or (record.lastPose and now-record.lastPose<1/hz)) then return end
  record.still=still
  if changed or not record.lastPose then record.lastPose=now
  else record.lastPose=now-((now-record.lastPose)%(1/hz)) end
- local speed=if halo then (s.haloSpin or 75)/75 else (s.wingBeat or 90)/90
  local motion=(s.sketchMotion or 70)/70
- local move=if s.wingWalk==false then 0 else walk
  for _,r in ipairs(record.bones) do
   local tf=CFrame.identity
   if not still then
    if def.kind=="kagune" then
-    local q=phase*2.2*speed+r.tail*1.37-r.seg*.58
-    local amp=(.055+r.seg*.012)*(1+move*.45)*motion
-    tf=CFrame.Angles(math.sin(q)*amp,math.cos(q*.81+r.tail)*amp*.72,math.sin(q*.63)*amp*.38)
+    local q=phase+r.tail*1.37-r.seg*.58
+    local amp=(.025+r.seg*.013)*(1+move*.48)*motion
+    tf=CFrame.Angles(math.sin(q)*amp,math.cos(q+r.tail)*amp*.72,math.sin(q*2)*amp*.23)
    elseif halo then
-    -- Secondary skeletal motion; the main rotation is handled by the model pivot.
     local index=r.ring or r.depth
-    local a=record.haloPhase or 0
-    local q=a+index*1.35
-    local orbital=def.name=="Stellaris" or def.name=="Orbitals" or def.name=="Eclipse" or def.name=="Cosmic" or def.name=="Cluster Halo" or def.name=="Fallen Fragments"
-    if orbital then
-     tf=CFrame.Angles(math.sin(q)*.16,math.sin(q*.9)*.12,math.cos(q)*.12)
-    else
-     tf=CFrame.Angles(math.sin(q)*.025,math.sin(q)*.09,0)
-    end
+    local q=phase+index*1.35
+    local amp=hp[4]/math.max(1,r.depth-1)
+    tf=CFrame.Angles(math.sin(q)*amp,math.cos(q)*amp*.8,math.sin(q*2)*amp*.45)
    elseif r.side~=0 then
-    local q=phase*2*speed-(r.depth-1)*.34
-    local amp=(if r.depth>2 then .035 else .14)*motion
-    local sweep=if r.depth>2 then 0 else math.rad(s.wingSweep or 24)*.25
-    tf=CFrame.Angles(math.sin(q+.4)*amp*.35,r.side*(math.sin(q)*amp+sweep),r.side*math.sin(q*.8)*amp*.4)
+    local layer=math.max(0,r.depth-2)
+    local q=phase-layer*wp[5]
+    local amp=motion*(1+move*.30)/(1+layer*2.4)
+    local sweep=if layer>0 then 0 else math.rad(s.wingSweep or 24)*.25+move*.07
+    tf=CFrame.Angles(math.sin(q+.4)*wp[4]*amp,r.side*(math.sin(q)*wp[2]*amp+sweep),r.side*math.sin(q)*wp[3]*amp)
    end
   end
   r.bone.Transform=tf
