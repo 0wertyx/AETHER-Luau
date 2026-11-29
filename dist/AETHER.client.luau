@@ -10935,7 +10935,22 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local ContextActionService = game:GetService("ContextActionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+-- Wait for client initialization; never assume LocalPlayer exists.
+if not RunService:IsClient() then
+    warn("[AETHER] Client context required. Use a LocalScript in Studio Play.")
+    return
+end
 local player = Players.LocalPlayer
+local playerDeadline = os.clock() + 15
+while not player and os.clock() < playerDeadline do
+    task.wait(.1)
+    player = Players.LocalPlayer
+end
+if not player then
+    warn("[AETHER] LocalPlayer unavailable after 15 seconds.")
+    return
+end
 local function module(name)
     return __aether_require(name)
 end
@@ -10955,7 +10970,11 @@ local Storage = module("Storage")
 local Cues = module("Cues")
 
 -- Prevent multiple copies if the script is restarted in Studio.
-local pg = player:WaitForChild("PlayerGui")
+local pg = player:WaitForChild("PlayerGui", 15)
+if not pg then
+    warn("[AETHER] PlayerGui unavailable after 15 seconds.")
+    return
+end
 local prior = pg:FindFirstChild("AETHER_Studio")
 if prior then prior:Destroy() end
 -- Reloads must not leave a previous high-order pointer behind.

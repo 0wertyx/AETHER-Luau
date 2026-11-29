@@ -20,8 +20,6 @@ REQUIRE_PATTERN = re.compile(
     r'\brequire\s*\(\s*script\s*\.\s*Parent\s*\.\s*([A-Za-z_]\w*)\s*\)'
 )
 CLIENT_BOOTSTRAP = re.compile(
-    r'local ReplicatedStorage = game:GetService\("ReplicatedStorage"\)\s*'
-    r'local player = Players\.LocalPlayer\s*'
     r'local modules = ReplicatedStorage:WaitForChild\("Aether", 30\)\s*'
     r'assert\(modules, "AETHER: ReplicatedStorage\.Aether is missing; sync the Rojo project"\)\s*'
     r'local function module\(name\)\s*'
@@ -80,8 +78,6 @@ def build() -> str:
 
     client = CLIENT.read_text(encoding="utf-8").lstrip("\ufeff")
     client, count = CLIENT_BOOTSTRAP.subn(
-        'local ReplicatedStorage = game:GetService("ReplicatedStorage")\n'
-        'local player = Players.LocalPlayer\n'
         'local function module(name)\n'
         '    return __aether_require(name)\n'
         'end', client
