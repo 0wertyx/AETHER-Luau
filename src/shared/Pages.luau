@@ -977,7 +977,7 @@ function E.render(a,tab,ui)
  elseif tab=="Cursor" then local f=ui:row(94,"CursorPreview");local host=U.frame(f,"OriginalCursorPreview",UDim2.fromScale(.5,.5),UDim2.fromOffset(60,60),nil,1);host.AnchorPoint=Vector2.new(.5,.5);a.preview={cursorHost=host};preset(ui,a,tab);ui:group(tab,{cursorTrailA=true,cursorTrailB=true});ui:title("TRAIL COLORS");ui:colorPicker("cursorTrailA");ui:colorPicker("cursorTrailB");ui:note("Cursor animation never moves its click hotspot. Enable Show hotspot marker to compare the real mouse position with the skin; use Pointer offset X/Y only for calibration. EditableImage renders desktop SVG; imports need an authorized asset ID.",57)
  elseif tab=="Interaction" then
   ui:title("AETHER PEER VISUALS")
-  ui:note("Opt in to share cosmetics. Place uses the normal relay; External uses an HTTPS bridge configured by the experience owner. Only nearby opted-in avatars are rendered.",54)
+  ui:note("Opt in to share cosmetics. Place and External use installed bridges. Room uses a private invite and a supported HTTPS transport. Only mapped, nearby avatars are rendered.",54)
   ui:control("peerVisuals");ui:control("peerTransport");ui:control("peerQuality")
   local peerStatus=ui:note("",36)
   if a.peers then
@@ -985,6 +985,36 @@ function E.render(a,tab,ui)
    ui.page:add(function() if a.peers.statusLabel==peerStatus then a.peers.statusLabel=nil end end)
   end
   ui:watch(function() peerStatus.Text=if a.peers then a.peers.status else "Peer relay unavailable" end)
+  ui:title("PRIVATE ROOM")
+  ui:note("Share the invite only with participants you know. Exchange your random slot privately. Bind their slot to their exact in-game username on your device; no usernames or account IDs are sent to the relay.",66)
+  local invite=ui:box("Room invite (session only)","",32)
+  ui:chips({"Join room","Leave room"},function(k)
+   if k=="Leave room" then a.peers:close();a:set("peerVisuals",false)
+   else
+    local value=invite.Text;invite.Text=""
+    a:set("peerTransport","Room");a:set("peerVisuals",true)
+    a.peers:joinRoom(value)
+   end
+   ui:sync()
+  end,2)
+  local ownSlot=ui:box("Your random slot (share privately)","",32)
+  ownSlot.TextEditable=false
+  local roomList=ui:note("",82)
+  local slotField=ui:box("Participant slot","",32)
+  local nameField=ui:box("Exact in-game username (local only)","",32)
+  ui:chips({"Bind avatar","Unbind avatar"},function(k)
+   a.peers:bindRoom(slotField.Text,if k=="Unbind avatar" then "" else nameField.Text)
+   ui:sync()
+  end,2)
+  local function refreshRoom()
+   if not ownSlot:IsFocused() then ownSlot.Text=a.peers:roomSlot() end
+   roomList.Text=a.peers:roomSlots()
+  end
+  ui:watch(refreshRoom)
+  local roomElapsed=0
+  ui.page:on(game:GetService("RunService").Heartbeat,function(dt)
+   roomElapsed+=dt;if roomElapsed>=.4 then roomElapsed=0;if ui.opened then refreshRoom() end end
+  end)
   airControls(ui,a)
   ui:title("CAMERA")
   preset(ui,a,"Camera");ui:group("Camera")

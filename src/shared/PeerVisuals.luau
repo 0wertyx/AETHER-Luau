@@ -1,6 +1,8 @@
 -- Local rendering of cosmetics voluntarily shared through the current experience server.
 local Players=game:GetService("Players")
 local RS=game:GetService("ReplicatedStorage")
+local HTTP=game:GetService("HttpService")
+local ROOM_URL="https://aether-cosmetics-relay.onrender.com"
 local Schema=require(script.Parent.Schema)
 local Avatar=require(script.Parent.Avatar)
 local Motion=require(script.Parent.WalkMotion)
@@ -8,7 +10,7 @@ local Studio=require(script.Parent.MotionStudio)
 local Props=require(script.Parent.PreviewProps)
 local P={};P.__index=P
 local function same(a,b)
- if not a or not b then return false end
+ if type(a)~="table" or type(b)~="table" then return false end
  for k,v in a do if b[k]~=v then return false end end
  for k,v in b do if a[k]~=v then return false end end
  return true
@@ -37,6 +39,7 @@ function P:reset()
  table.clear(self.active)
 end
 function P:close()
+ self:leaveRoom()
  if self.link and self.enabled then pcall(function() self.link:FireServer("leave") end) end
  if self.connection then self.connection:Disconnect();self.connection=nil end
  self.transportStatus=nil;self.link=nil;self.joined=false;self.enabled=false;self.sent=nil;self.pending=nil;self.lastSettings=nil;self.lastPublished=nil;self.lastPhysical=nil;self.ackMode=false;self.tiltMode=false;self.tiltAt=0;self.tiltX=0;self.tiltZ=0;self.lastAck=0;self.lastHeartbeat=0;self.sendAt=0;self.selectAt=0;self.linkAt=0;self:reset();self.received=0;self.renderErrors=0
@@ -58,17 +61,142 @@ function P:connect(remote)
    return
   end
   if op~="update" then return end
-  local entry=self.peers[who]
-  if entry and same(entry.packet,packet) then return end
-  local ok,settings,config=pcall(function()
-   local clean=Schema.peerSettings(packet)
-   return clean,Studio.runtimeSettings(clean)
-  end)
-  if not ok then self.lastPacketError=tostring(settings);return end
-  if not entry then entry={};self.peers[who]=entry end
-  entry.settings=settings;entry.config=config;entry.packet=packet
-  self.received+=1;self.selectAt=0
+  self:receive(who,packet)
  end)
+end
+function P:receive(who,packet)
+ if typeof(who)~="Instance" or not who:IsA("Player") or who==self.player or who.Parent~=Players then return false end
+ local entry=self.peers[who]
+ if entry and same(entry.packet,packet) then return true end
+ local ok,settings,config=pcall(function()
+  local clean=Schema.peerSettings(packet)
+  return clean,Studio.runtimeSettings(clean)
+ end)
+ if not ok then self.lastPacketError=tostring(settings);return false end
+ if not entry then entry={};self.peers[who]=entry end
+ entry.settings=settings;entry.config=config;entry.packet=packet
+ self.received+=1;self.selectAt=0
+ return true
+end
+-- Optional request capability supplied by the current runtime. Never run
+-- downloaded code or send account identities; only the fixed cosmetic API.
+local function roomRequest(send,path,token,body)
+ local ok,res=pcall(send,{Url=ROOM_URL..path,Method="POST",Headers={Authorization="Bearer "..token,["Content-Type"]="application/json"},Body=body or "{}"})
+ if not ok or type(res)~="table" then return nil,0 end
+ local code=tonumber(res.StatusCode or res.Status) or 0
+ if code<200 or code>=300 then return nil,code end
+ if type(res.Body)~="string" or #res.Body>524288 then return nil,0 end
+ local good,data=pcall(HTTP.JSONDecode,HTTP,res.Body)
+ if good and type(data)=="table" then return data,code end
+ return nil,0
+end
+local function validSlot(v)
+ return type(v)=="string" and #v==32 and v:match("^[%w_%-]+$")~=nil
+end
+function P:leaveRoom()
+ local e=self.room
+ self.room=nil
+ if not e then return end
+ e.invite=nil
+ if e.token then task.spawn(function() roomRequest(e.send,"/v1/leave",e.token) end) end
+ self:reset()
+ self.joined=false;self.enabled=false;self.selectAt=0
+end
+function P:joinRoom(raw)
+ local invite=type(raw)=="string" and raw:match("^%s*(.-)%s*$") or ""
+ assert(validSlot(invite),"Enter the private room invite (32 characters)")
+ local send=if type(request)=="function" then request elseif type(http_request)=="function" then http_request else nil
+ if not send then self.status="Room unavailable: runtime has no HTTP request transport";return false end
+ self:close()
+ self.room={invite=invite,send=send,nextAt=0,bindings={},snapshots={},lastOK=0,busy=false}
+ self.status="Room: connecting";self.enabled=true
+ return true
+end
+function P:roomSlot()
+ return if self.room and self.room.slot then self.room.slot else ""
+end
+function P:roomSlots()
+ local e=self.room
+ if not e then return "No active room" end
+ local list={}
+ for slot in e.snapshots do
+  table.insert(list,slot..(if e.bindings[slot] then " → "..e.bindings[slot] else ""))
+ end
+ table.sort(list)
+ return if #list>0 then table.concat(list,"\n") else "Waiting for participants"
+end
+function P:bindRoom(rawSlot,rawName)
+ local e=self.room
+ assert(e and e.token and not e.expired,"Join a room first")
+ local slot=type(rawSlot)=="string" and rawSlot:match("^%s*(.-)%s*$") or ""
+ local name=type(rawName)=="string" and rawName:match("^%s*(.-)%s*$") or ""
+ assert(validSlot(slot) and e.snapshots[slot],"Enter a connected participant's slot")
+ if name=="" then e.bindings[slot]=nil;self:applyRoom(e);return end
+ local who=Players:FindFirstChild(name)
+ assert(who and who:IsA("Player") and who~=self.player,"Enter the exact username of a player in this server")
+ for other,bound in e.bindings do if bound==who.Name then e.bindings[other]=nil end end
+ e.bindings[slot]=who.Name
+ self:applyRoom(e)
+end
+function P:applyRoom(e)
+ if self.room~=e then return end
+ local seen={}
+ for slot,packet in e.snapshots do
+  local name=e.bindings[slot]
+  local who=name and Players:FindFirstChild(name)
+  if who and who:IsA("Player") and who~=self.player and self:receive(who,packet) then seen[who]=true end
+ end
+ for who in table.clone(self.peers) do if not seen[who] then self:drop(who) end end
+end
+function P:stepRoom(s,localMotion,now)
+ local e=self.room
+ if not e then self.status="Room: enter private invite and Join";return end
+ if e.expired then self.status="Room expired · join again";return end
+ if e.lastOK>0 and now-e.lastOK>12 then
+  e.snapshots={};self:reset();self.joined=false
+ end
+ if not e.busy and now>=e.nextAt then
+  local track=localMotion.replicatedTrack
+  local published=track~=nil and track.IsPlaying and track.Length>0
+  local ok,packet=pcall(Schema.capturePeer,s,published,localMotion.physicalLift~=nil)
+  if not ok then self.status="Room: cosmetic encoding failed";e.nextAt=now+2;return end
+  local body='{"cosmetics":'..(if next(packet) then HTTP:JSONEncode(packet) else "{}")..'}'
+  e.busy=true
+  task.spawn(function()
+   local worked=pcall(function()
+    if not e.token then
+     local result,code=roomRequest(e.send,"/v1/join",e.invite)
+     if not result or not validSlot(result.slot) or not validSlot(result.peerToken) then
+      if self.room==e then
+       e.error="Join failed ("..tostring(code)..")"
+       if code==401 or code==409 then e.expired=true;e.invite=nil end
+      end
+      return
+     end
+     if self.room~=e then roomRequest(e.send,"/v1/leave",result.peerToken);return end
+     e.slot=result.slot;e.token=result.peerToken;e.invite=nil
+    end
+    local result,code=roomRequest(e.send,"/v1/sync",e.token,body)
+    if self.room~=e then return end
+    if code==401 then e.expired=true;e.token=nil;e.snapshots={};self:reset();self.joined=false;return end
+    if not result or type(result.peers)~="table" then e.error="Sync retry ("..tostring(code)..")";return end
+    local snapshots={}
+    for _,row in ipairs(result.peers) do
+     if type(row)=="table" and validSlot(row.slot) and type(row.cosmetics)=="table" then snapshots[row.slot]=row.cosmetics end
+    end
+    e.snapshots=snapshots;e.lastOK=os.clock();e.error=nil;self.joined=true
+    self:applyRoom(e)
+   end)
+   if self.room~=e then return end
+   if not worked then e.error="Room request failed" end
+   e.busy=false;e.nextAt=os.clock()+(if e.error then 2.5 else 1)
+  end)
+ end
+ self:render(s,now)
+ local total,mapped=0,0
+ for _ in e.snapshots do total+=1 end
+ for _ in self.peers do mapped+=1 end
+ self.status=if e.expired then "Room expired · join again" elseif e.error then "Room: "..e.error elseif self.joined then string.format("ROOM · %d participants / %d mapped / %d rendered",total,mapped,#self.active) else "Room: connecting..."
 end
 function P:select(q)
  local camera=workspace.CurrentCamera
@@ -117,9 +245,13 @@ end
 function P:step(s,gameMode,localMotion,dt)
  local now=os.clock()
  if not s.peerVisuals or not gameMode then
-  if self.link then self:close() end
+  if self.link or self.room then self:close() end
   self.linkAt=0;self.status="Peer visuals OFF";return
  end
+ if s.peerTransport=="Room" then
+  if self.link then self:close() end
+  self:stepRoom(s,localMotion,now);return
+ elseif self.room then self:close() end
  local remoteName=if s.peerTransport=="External" then "AetherExternalPeerVisualsV1" else "AetherPeerVisualsV1"
  if self.link and self.link.Name~=remoteName then self:close() end
  if self.link and (self.link.Parent~=RS or (not self.joined and now-self.connectAt>=8) or (self.joined and self.ackMode and now-self.lastAck>=20)) then
@@ -167,6 +299,11 @@ function P:step(s,gameMode,localMotion,dt)
   end
   self.tiltX=x;self.tiltZ=z
  end
+ self:render(s,now)
+ local count=0;for _ in self.peers do count+=1 end
+ self.status=if self.joined then string.format("PEERS · %d connected / %d rendered | RX %d | FX errors %d",count,#self.active,self.received,self.renderErrors) else (self.transportStatus or "Connecting to "..(s.peerTransport or "Place").." relay...")
+end
+function P:render(s,now)
  local q=quality[s.peerQuality] or quality.Balanced
  if now>=self.selectAt or self.lastQuality~=q then self.selectAt=now+.4;self.lastQuality=q;self:select(q) end
  local t=workspace:GetServerTimeNow()
@@ -181,8 +318,6 @@ function P:step(s,gameMode,localMotion,dt)
    if not ok then self.renderErrors+=1;pcall(function() entry.fx:clear() end);pcall(function() entry.props:clear() end);entry.nextFX=now+1 end
   end
  end
- local count=0;for _ in self.peers do count+=1 end
- self.status=if self.joined then string.format("PEERS · %d connected / %d rendered | RX %d | FX errors %d",count,#self.active,self.received,self.renderErrors) else (self.transportStatus or "Connecting to "..(s.peerTransport or "Place").." relay...")
 end
 function P:restore()
  for _,entry in self.active do if entry.fx then entry.motion:restoreLive() end end

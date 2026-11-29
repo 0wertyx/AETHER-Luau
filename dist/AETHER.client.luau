@@ -6654,7 +6654,7 @@ function E.render(a,tab,ui)
  elseif tab=="Cursor" then local f=ui:row(94,"CursorPreview");local host=U.frame(f,"OriginalCursorPreview",UDim2.fromScale(.5,.5),UDim2.fromOffset(60,60),nil,1);host.AnchorPoint=Vector2.new(.5,.5);a.preview={cursorHost=host};preset(ui,a,tab);ui:group(tab,{cursorTrailA=true,cursorTrailB=true});ui:title("TRAIL COLORS");ui:colorPicker("cursorTrailA");ui:colorPicker("cursorTrailB");ui:note("Cursor animation never moves its click hotspot. Enable Show hotspot marker to compare the real mouse position with the skin; use Pointer offset X/Y only for calibration. EditableImage renders desktop SVG; imports need an authorized asset ID.",57)
  elseif tab=="Interaction" then
   ui:title("AETHER PEER VISUALS")
-  ui:note("Opt in to share cosmetics. Place uses the normal relay; External uses an HTTPS bridge configured by the experience owner. Only nearby opted-in avatars are rendered.",54)
+  ui:note("Opt in to share cosmetics. Place and External use installed bridges. Room uses a private invite and a supported HTTPS transport. Only mapped, nearby avatars are rendered.",54)
   ui:control("peerVisuals");ui:control("peerTransport");ui:control("peerQuality")
   local peerStatus=ui:note("",36)
   if a.peers then
@@ -6662,6 +6662,36 @@ function E.render(a,tab,ui)
    ui.page:add(function() if a.peers.statusLabel==peerStatus then a.peers.statusLabel=nil end end)
   end
   ui:watch(function() peerStatus.Text=if a.peers then a.peers.status else "Peer relay unavailable" end)
+  ui:title("PRIVATE ROOM")
+  ui:note("Share the invite only with participants you know. Exchange your random slot privately. Bind their slot to their exact in-game username on your device; no usernames or account IDs are sent to the relay.",66)
+  local invite=ui:box("Room invite (session only)","",32)
+  ui:chips({"Join room","Leave room"},function(k)
+   if k=="Leave room" then a.peers:close();a:set("peerVisuals",false)
+   else
+    local value=invite.Text;invite.Text=""
+    a:set("peerTransport","Room");a:set("peerVisuals",true)
+    a.peers:joinRoom(value)
+   end
+   ui:sync()
+  end,2)
+  local ownSlot=ui:box("Your random slot (share privately)","",32)
+  ownSlot.TextEditable=false
+  local roomList=ui:note("",82)
+  local slotField=ui:box("Participant slot","",32)
+  local nameField=ui:box("Exact in-game username (local only)","",32)
+  ui:chips({"Bind avatar","Unbind avatar"},function(k)
+   a.peers:bindRoom(slotField.Text,if k=="Unbind avatar" then "" else nameField.Text)
+   ui:sync()
+  end,2)
+  local function refreshRoom()
+   if not ownSlot:IsFocused() then ownSlot.Text=a.peers:roomSlot() end
+   roomList.Text=a.peers:roomSlots()
+  end
+  ui:watch(refreshRoom)
+  local roomElapsed=0
+  ui.page:on(game:GetService("RunService").Heartbeat,function(dt)
+   roomElapsed+=dt;if roomElapsed>=.4 then roomElapsed=0;if ui.opened then refreshRoom() end end
+  end)
   airControls(ui,a)
   ui:title("CAMERA")
   preset(ui,a,"Camera");ui:group("Camera")
@@ -7042,6 +7072,8 @@ __aether_factories["PeerVisuals"] = function()
 -- Local rendering of cosmetics voluntarily shared through the current experience server.
 local Players=game:GetService("Players")
 local RS=game:GetService("ReplicatedStorage")
+local HTTP=game:GetService("HttpService")
+local ROOM_URL="https://aether-cosmetics-relay.onrender.com"
 local Schema=__aether_require("Schema")
 local Avatar=__aether_require("Avatar")
 local Motion=__aether_require("WalkMotion")
@@ -7049,7 +7081,7 @@ local Studio=__aether_require("MotionStudio")
 local Props=__aether_require("PreviewProps")
 local P={};P.__index=P
 local function same(a,b)
- if not a or not b then return false end
+ if type(a)~="table" or type(b)~="table" then return false end
  for k,v in a do if b[k]~=v then return false end end
  for k,v in b do if a[k]~=v then return false end end
  return true
@@ -7078,6 +7110,7 @@ function P:reset()
  table.clear(self.active)
 end
 function P:close()
+ self:leaveRoom()
  if self.link and self.enabled then pcall(function() self.link:FireServer("leave") end) end
  if self.connection then self.connection:Disconnect();self.connection=nil end
  self.transportStatus=nil;self.link=nil;self.joined=false;self.enabled=false;self.sent=nil;self.pending=nil;self.lastSettings=nil;self.lastPublished=nil;self.lastPhysical=nil;self.ackMode=false;self.tiltMode=false;self.tiltAt=0;self.tiltX=0;self.tiltZ=0;self.lastAck=0;self.lastHeartbeat=0;self.sendAt=0;self.selectAt=0;self.linkAt=0;self:reset();self.received=0;self.renderErrors=0
@@ -7099,17 +7132,142 @@ function P:connect(remote)
    return
   end
   if op~="update" then return end
-  local entry=self.peers[who]
-  if entry and same(entry.packet,packet) then return end
-  local ok,settings,config=pcall(function()
-   local clean=Schema.peerSettings(packet)
-   return clean,Studio.runtimeSettings(clean)
-  end)
-  if not ok then self.lastPacketError=tostring(settings);return end
-  if not entry then entry={};self.peers[who]=entry end
-  entry.settings=settings;entry.config=config;entry.packet=packet
-  self.received+=1;self.selectAt=0
+  self:receive(who,packet)
  end)
+end
+function P:receive(who,packet)
+ if typeof(who)~="Instance" or not who:IsA("Player") or who==self.player or who.Parent~=Players then return false end
+ local entry=self.peers[who]
+ if entry and same(entry.packet,packet) then return true end
+ local ok,settings,config=pcall(function()
+  local clean=Schema.peerSettings(packet)
+  return clean,Studio.runtimeSettings(clean)
+ end)
+ if not ok then self.lastPacketError=tostring(settings);return false end
+ if not entry then entry={};self.peers[who]=entry end
+ entry.settings=settings;entry.config=config;entry.packet=packet
+ self.received+=1;self.selectAt=0
+ return true
+end
+-- Optional request capability supplied by the current runtime. Never run
+-- downloaded code or send account identities; only the fixed cosmetic API.
+local function roomRequest(send,path,token,body)
+ local ok,res=pcall(send,{Url=ROOM_URL..path,Method="POST",Headers={Authorization="Bearer "..token,["Content-Type"]="application/json"},Body=body or "{}"})
+ if not ok or type(res)~="table" then return nil,0 end
+ local code=tonumber(res.StatusCode or res.Status) or 0
+ if code<200 or code>=300 then return nil,code end
+ if type(res.Body)~="string" or #res.Body>524288 then return nil,0 end
+ local good,data=pcall(HTTP.JSONDecode,HTTP,res.Body)
+ if good and type(data)=="table" then return data,code end
+ return nil,0
+end
+local function validSlot(v)
+ return type(v)=="string" and #v==32 and v:match("^[%w_%-]+$")~=nil
+end
+function P:leaveRoom()
+ local e=self.room
+ self.room=nil
+ if not e then return end
+ e.invite=nil
+ if e.token then task.spawn(function() roomRequest(e.send,"/v1/leave",e.token) end) end
+ self:reset()
+ self.joined=false;self.enabled=false;self.selectAt=0
+end
+function P:joinRoom(raw)
+ local invite=type(raw)=="string" and raw:match("^%s*(.-)%s*$") or ""
+ assert(validSlot(invite),"Enter the private room invite (32 characters)")
+ local send=if type(request)=="function" then request elseif type(http_request)=="function" then http_request else nil
+ if not send then self.status="Room unavailable: runtime has no HTTP request transport";return false end
+ self:close()
+ self.room={invite=invite,send=send,nextAt=0,bindings={},snapshots={},lastOK=0,busy=false}
+ self.status="Room: connecting";self.enabled=true
+ return true
+end
+function P:roomSlot()
+ return if self.room and self.room.slot then self.room.slot else ""
+end
+function P:roomSlots()
+ local e=self.room
+ if not e then return "No active room" end
+ local list={}
+ for slot in e.snapshots do
+  table.insert(list,slot..(if e.bindings[slot] then " → "..e.bindings[slot] else ""))
+ end
+ table.sort(list)
+ return if #list>0 then table.concat(list,"\n") else "Waiting for participants"
+end
+function P:bindRoom(rawSlot,rawName)
+ local e=self.room
+ assert(e and e.token and not e.expired,"Join a room first")
+ local slot=type(rawSlot)=="string" and rawSlot:match("^%s*(.-)%s*$") or ""
+ local name=type(rawName)=="string" and rawName:match("^%s*(.-)%s*$") or ""
+ assert(validSlot(slot) and e.snapshots[slot],"Enter a connected participant's slot")
+ if name=="" then e.bindings[slot]=nil;self:applyRoom(e);return end
+ local who=Players:FindFirstChild(name)
+ assert(who and who:IsA("Player") and who~=self.player,"Enter the exact username of a player in this server")
+ for other,bound in e.bindings do if bound==who.Name then e.bindings[other]=nil end end
+ e.bindings[slot]=who.Name
+ self:applyRoom(e)
+end
+function P:applyRoom(e)
+ if self.room~=e then return end
+ local seen={}
+ for slot,packet in e.snapshots do
+  local name=e.bindings[slot]
+  local who=name and Players:FindFirstChild(name)
+  if who and who:IsA("Player") and who~=self.player and self:receive(who,packet) then seen[who]=true end
+ end
+ for who in table.clone(self.peers) do if not seen[who] then self:drop(who) end end
+end
+function P:stepRoom(s,localMotion,now)
+ local e=self.room
+ if not e then self.status="Room: enter private invite and Join";return end
+ if e.expired then self.status="Room expired · join again";return end
+ if e.lastOK>0 and now-e.lastOK>12 then
+  e.snapshots={};self:reset();self.joined=false
+ end
+ if not e.busy and now>=e.nextAt then
+  local track=localMotion.replicatedTrack
+  local published=track~=nil and track.IsPlaying and track.Length>0
+  local ok,packet=pcall(Schema.capturePeer,s,published,localMotion.physicalLift~=nil)
+  if not ok then self.status="Room: cosmetic encoding failed";e.nextAt=now+2;return end
+  local body='{"cosmetics":'..(if next(packet) then HTTP:JSONEncode(packet) else "{}")..'}'
+  e.busy=true
+  task.spawn(function()
+   local worked=pcall(function()
+    if not e.token then
+     local result,code=roomRequest(e.send,"/v1/join",e.invite)
+     if not result or not validSlot(result.slot) or not validSlot(result.peerToken) then
+      if self.room==e then
+       e.error="Join failed ("..tostring(code)..")"
+       if code==401 or code==409 then e.expired=true;e.invite=nil end
+      end
+      return
+     end
+     if self.room~=e then roomRequest(e.send,"/v1/leave",result.peerToken);return end
+     e.slot=result.slot;e.token=result.peerToken;e.invite=nil
+    end
+    local result,code=roomRequest(e.send,"/v1/sync",e.token,body)
+    if self.room~=e then return end
+    if code==401 then e.expired=true;e.token=nil;e.snapshots={};self:reset();self.joined=false;return end
+    if not result or type(result.peers)~="table" then e.error="Sync retry ("..tostring(code)..")";return end
+    local snapshots={}
+    for _,row in ipairs(result.peers) do
+     if type(row)=="table" and validSlot(row.slot) and type(row.cosmetics)=="table" then snapshots[row.slot]=row.cosmetics end
+    end
+    e.snapshots=snapshots;e.lastOK=os.clock();e.error=nil;self.joined=true
+    self:applyRoom(e)
+   end)
+   if self.room~=e then return end
+   if not worked then e.error="Room request failed" end
+   e.busy=false;e.nextAt=os.clock()+(if e.error then 2.5 else 1)
+  end)
+ end
+ self:render(s,now)
+ local total,mapped=0,0
+ for _ in e.snapshots do total+=1 end
+ for _ in self.peers do mapped+=1 end
+ self.status=if e.expired then "Room expired · join again" elseif e.error then "Room: "..e.error elseif self.joined then string.format("ROOM · %d participants / %d mapped / %d rendered",total,mapped,#self.active) else "Room: connecting..."
 end
 function P:select(q)
  local camera=workspace.CurrentCamera
@@ -7158,9 +7316,13 @@ end
 function P:step(s,gameMode,localMotion,dt)
  local now=os.clock()
  if not s.peerVisuals or not gameMode then
-  if self.link then self:close() end
+  if self.link or self.room then self:close() end
   self.linkAt=0;self.status="Peer visuals OFF";return
  end
+ if s.peerTransport=="Room" then
+  if self.link then self:close() end
+  self:stepRoom(s,localMotion,now);return
+ elseif self.room then self:close() end
  local remoteName=if s.peerTransport=="External" then "AetherExternalPeerVisualsV1" else "AetherPeerVisualsV1"
  if self.link and self.link.Name~=remoteName then self:close() end
  if self.link and (self.link.Parent~=RS or (not self.joined and now-self.connectAt>=8) or (self.joined and self.ackMode and now-self.lastAck>=20)) then
@@ -7208,6 +7370,11 @@ function P:step(s,gameMode,localMotion,dt)
   end
   self.tiltX=x;self.tiltZ=z
  end
+ self:render(s,now)
+ local count=0;for _ in self.peers do count+=1 end
+ self.status=if self.joined then string.format("PEERS · %d connected / %d rendered | RX %d | FX errors %d",count,#self.active,self.received,self.renderErrors) else (self.transportStatus or "Connecting to "..(s.peerTransport or "Place").." relay...")
+end
+function P:render(s,now)
  local q=quality[s.peerQuality] or quality.Balanced
  if now>=self.selectAt or self.lastQuality~=q then self.selectAt=now+.4;self.lastQuality=q;self:select(q) end
  local t=workspace:GetServerTimeNow()
@@ -7222,8 +7389,6 @@ function P:step(s,gameMode,localMotion,dt)
    if not ok then self.renderErrors+=1;pcall(function() entry.fx:clear() end);pcall(function() entry.props:clear() end);entry.nextFX=now+1 end
   end
  end
- local count=0;for _ in self.peers do count+=1 end
- self.status=if self.joined then string.format("PEERS · %d connected / %d rendered | RX %d | FX errors %d",count,#self.active,self.received,self.renderErrors) else (self.transportStatus or "Connecting to "..(s.peerTransport or "Place").." relay...")
 end
 function P:restore()
  for _,entry in self.active do if entry.fx then entry.motion:restoreLive() end end
@@ -7434,7 +7599,7 @@ toggle("Neon","neon","Character outline",false);range("Neon","neonFill","Body ti
 toggle("Ambient","ambient","Apply local atmosphere",false);color("Ambient","skyA","High sky","282057");color("Ambient","skyB","Horizon","8C70C2");color("Ambient","skyC","Ground light","EAB6CD");range("Ambient","fog","Fog density %",35,0,90);range("Ambient","bloom","Legacy bloom (inactive)",0,0,100);range("Ambient","time","Time (tenths of an hour)",166,0,239);range("Ambient","light","Brightness %",105,25,180);range("Ambient","saturation","Saturation %",9,-85,85);range("Ambient","blur","Depth blur",0,0,16);range("Ambient","fade","Atmosphere fade (ms)",700,0,3500);range("Ambient","worldContrast","Contrast %",0,-80,80);range("Ambient","worldExposure","Exposure %",0,-100,100);range("Ambient","worldGlare","Atmospheric glare %",0,0,100);range("Ambient","worldRays","Sun rays %",0,0,100);range("Ambient","worldFocus","Depth of field %",0,0,100);range("Ambient","worldFocusDistance","Focus distance (studs)",60,8,250);range("Ambient","worldBloomSize","Bloom radius",26,0,56);toggle("Ambient","starfall","Falling shapes",false);choice("Ambient","starfallShape","Falling shape","Rounded Star",{"Mixed","Rounded Star","Soft Star","Sparkle","Long Sparkle","Six Point Star","Eight Point Star","Circle","Rounded Square","Diamond","Rounded Triangle","Rounded Hexagon","Rounded Pentagon","Heart"});range("Ambient","starfallRotation","Star rotation (degrees/sec)",8,0,25);choice("Ambient","starfallMaterial","Star material","Neon",{"Neon","Glass","SmoothPlastic","Metal"});range("Ambient","starfallCount","Star count",8,1,16);range("Ambient","starfallSpeed","Fall speed (studs/sec)",35,10,90);range("Ambient","starfallSize","Star size (tenths of stud)",18,5,40);range("Ambient","starfallOpacity","Star opacity %",85,10,100);range("Ambient","starfallGlow","Star neon glow %",80,0,100);toggle("Ambient","starfallTail","Star streaks",true);toggle("Ambient","starfallRainbow","Rainbow stars",false);color("Ambient","starfallA","Star color start","E5D1FF");color("Ambient","starfallB","Star color end","83CFFF")
 toggle("Indicators","indicators","Directional indicators",true);choice("Indicators","shape","Indicator shape","Soft Triangle",S.shapes);range("Indicators","size","Size (px)",31,14,72);range("Indicators","corners","Corner softness %",30,0,100);range("Indicators","edge","Distance from edges %",11,4,30);range("Indicators","turn","Rotation smoothing (ms)",180,0,800);range("Indicators","ink","Neon intensity %",60,0,100);range("Indicators","spread","Neon spread (px)",6,0,18);range("Indicators","arrowAlpha","Opacity %",95,10,100);range("Indicators","arrowSpeed","Animation speed %",100,40,220);color("Indicators","arrowA","Gradient start","BFA2FF");color("Indicators","arrowB","Gradient end","FF9ECE");toggle("Indicators","arrowRainbow","Rainbow gradient",false);toggle("Indicators","pulse","Pulsation",true);choice("Indicators","labels","Arrow labels","Both",{"Off","Name","Distance","Both"});toggle("Indicators","nearby","Nearby nameplates",false);range("Indicators","reach","Tracking range (studs)",800,50,2500)
 toggle("Cursor","cursor","Custom game pointer",false);choice("Cursor","cursorShape","Pointer shape","Rounded Triangle",{"Rounded Triangle","Soft Arrow","Diamond","Orbit","Spark","Chevron","Neon Pointer","Arrowhead","Split Arrow","Needle","Crystal","Spear","Star Pointer","Compass","Crosshair","Heart","Image"});range("Cursor","cursorSize","Pointer size",30,12,72);range("Cursor","cursorGlow","Pointer glow %",55,0,100);choice("Cursor","cursorPalette","Desktop AETHER palette","Aurora",{"Aurora","Sunset","Ocean","Rainbow","Mono","Custom"});range("Cursor","hotX","Hotspot X %",19,0,100);range("Cursor","hotY","Hotspot Y %",8,0,100);color("Cursor","cursorA","Gradient start","BA99FF");color("Cursor","cursorB","Gradient end","69D9FA");toggle("Cursor","cursorRainbow","Rainbow pointer",true);range("Cursor","cursorSpeed","Gradient speed %",65,10,200);choice("Cursor","cursorAnimation","Cursor animation","Sway",{"Off","Breathe","Sway","Spin","Pulse"});range("Cursor","cursorMotionSpeed","Animation speed %",100,20,200);toggle("Cursor","cursorTrail","Cursor motion trail",false);choice("Cursor","cursorTrailStyle","Trail style","Triple",{"Triple","Single","Dots"});range("Cursor","cursorTrailLength","Trail lifetime (ms)",220,80,450);range("Cursor","cursorTrailWidth","Trail width (tenths of px)",12,5,35);range("Cursor","cursorTrailSpread","Trail spacing (px)",6,2,16);range("Cursor","cursorTrailGlow","Trail glow %",65,0,100);color("Cursor","cursorTrailA","Trail start","F5E5FF");color("Cursor","cursorTrailB","Trail end","9B6BFF");range("Cursor","cursorOffsetX","Pointer offset X (px)",0,-120,120);range("Cursor","cursorOffsetY","Pointer offset Y (px)",0,-120,120);toggle("Cursor","cursorDebug","Show hotspot marker",false);def("Cursor","image","Roblox image asset ID","asset","")
-toggle("Camera","camera","Enable camera settings",false);choice("Camera","cameraMode","Camera mode","Follow",{"Follow","Orbit"});range("Camera","fov","Field of view",70,40,105);range("Camera","shoulder","Shoulder offset (tenths)",16,-35,35);range("Camera","cameraHeight","Height offset (tenths)",2,-10,35);range("Camera","radius","Orbit radius (studs)",9,4,24);range("Camera","orbitSpeed","Orbit rate (degrees/s)",18,-65,65);range("Camera","follow","Follow smoothing (ms)",140,0,750);toggle("Interaction","lock","Custom camera lock",false);toggle("Interaction","bunnyHop","Bunny Hop (hold Space)",false);toggle("Interaction","airControl","Air Redirection",true);range("Interaction","airControlStrength","Air steering strength %",75,0,100);range("Interaction","airControlSpeed","Air movement speed %",125,100,200);def("Interaction","airTiltAngle","Air tilt angle (degrees)", "angle",40,0,360);toggle("Interaction","peerVisuals","Share and see AETHER cosmetics",false);choice("Interaction","peerTransport","Co-op transport","Place",{"Place","External"});choice("Interaction","peerQuality","Peer rendering quality","Balanced",{"Low","Balanced","High"});toggle("Interaction","gameInputPassthrough","Legacy input passthrough (unused)",false);toggle("Interaction","blockShift","Block both Shift keys",false);S.lockKeys={};for _,key in Enum.KeyCode:GetEnumItems() do if key~=Enum.KeyCode.Unknown then table.insert(S.lockKeys,key.Name) end end;choice("Interaction","lockKey","Lock keybind","LeftAlt",S.lockKeys);choice("Interaction","lockReticle","Shift-lock reticle","Orbit",{"None","Dot","Ring","Orbit","Cross","Split Cross","Diamond","Triangle","Hexagon","Star","Corners","Compass","Double Ring","Petal"});range("Interaction","reticleSize","Reticle size (px)",28,12,64);range("Interaction","reticleStroke","Reticle thickness (px)",2,1,5);color("Interaction","reticleColor","Reticle color","C8A6FF");toggle("Interaction","reticleRainbow","Rainbow reticle",false);toggle("Interaction","reticleMotion","Reticle animation",true);range("Interaction","reticleSpeed","Reticle animation %",70,0,200);toggle("Interaction","reticleNeon","Neon reticle glow",true);range("Interaction","reticleGlow","Reticle glow intensity %",65,0,100);range("Interaction","reticleGlowRadius","Reticle glow radius (px)",4,1,8);toggle("Interaction","reticleGlowPulse","Pulsating glow",true)
+toggle("Camera","camera","Enable camera settings",false);choice("Camera","cameraMode","Camera mode","Follow",{"Follow","Orbit"});range("Camera","fov","Field of view",70,40,105);range("Camera","shoulder","Shoulder offset (tenths)",16,-35,35);range("Camera","cameraHeight","Height offset (tenths)",2,-10,35);range("Camera","radius","Orbit radius (studs)",9,4,24);range("Camera","orbitSpeed","Orbit rate (degrees/s)",18,-65,65);range("Camera","follow","Follow smoothing (ms)",140,0,750);toggle("Interaction","lock","Custom camera lock",false);toggle("Interaction","bunnyHop","Bunny Hop (hold Space)",false);toggle("Interaction","airControl","Air Redirection",true);range("Interaction","airControlStrength","Air steering strength %",75,0,100);range("Interaction","airControlSpeed","Air movement speed %",125,100,200);def("Interaction","airTiltAngle","Air tilt angle (degrees)", "angle",40,0,360);toggle("Interaction","peerVisuals","Share and see AETHER cosmetics",false);choice("Interaction","peerTransport","Co-op transport","Place",{"Place","External","Room"});choice("Interaction","peerQuality","Peer rendering quality","Balanced",{"Low","Balanced","High"});toggle("Interaction","gameInputPassthrough","Legacy input passthrough (unused)",false);toggle("Interaction","blockShift","Block both Shift keys",false);S.lockKeys={};for _,key in Enum.KeyCode:GetEnumItems() do if key~=Enum.KeyCode.Unknown then table.insert(S.lockKeys,key.Name) end end;choice("Interaction","lockKey","Lock keybind","LeftAlt",S.lockKeys);choice("Interaction","lockReticle","Shift-lock reticle","Orbit",{"None","Dot","Ring","Orbit","Cross","Split Cross","Diamond","Triangle","Hexagon","Star","Corners","Compass","Double Ring","Petal"});range("Interaction","reticleSize","Reticle size (px)",28,12,64);range("Interaction","reticleStroke","Reticle thickness (px)",2,1,5);color("Interaction","reticleColor","Reticle color","C8A6FF");toggle("Interaction","reticleRainbow","Rainbow reticle",false);toggle("Interaction","reticleMotion","Reticle animation",true);range("Interaction","reticleSpeed","Reticle animation %",70,0,200);toggle("Interaction","reticleNeon","Neon reticle glow",true);range("Interaction","reticleGlow","Reticle glow intensity %",65,0,100);range("Interaction","reticleGlowRadius","Reticle glow radius (px)",4,1,8);toggle("Interaction","reticleGlowPulse","Pulsating glow",true)
 toggle("Interaction","inputOverlay","Show input overlay",false);toggle("Interaction","inputMouse","Show mouse buttons",true);range("Interaction","inputX","Input overlay X %",91,0,100);range("Interaction","inputY","Input overlay Y %",76,0,100);range("Interaction","inputScale","Input overlay size %",100,60,150);range("Interaction","inputOpacity","Input overlay opacity %",80,20,100);color("Interaction","inputColor","Pressed key color","BCA0FF");toggle("Interaction","wallhopHelper","Wallhop Helper",false);range("Interaction","wallhopX","Wallhop display X %",87,0,100);range("Interaction","wallhopY","Wallhop display Y %",42,0,100);range("Interaction","wallhopScale","Wallhop display size %",100,60,150);range("Interaction","wallhopOpacity","Wallhop display opacity %",90,20,100)
 choice("Fonts","font","Typeface","Gotham",S.fonts);choice("Fonts","weight","Weight","Bold",{"Regular","Medium","Bold","Heavy"});def("Fonts","fontAsset","Optional Roblox font family ID","asset","");text("Fonts","sample","Preview text","AETHER · Your interface",96);range("Fonts","fontSize","HUD type scale %",100,70,145);toggle("Fonts","fontGradient","Gradient lettering",true);range("Fonts","fontOutline","Text outline %",24,0,100);range("Fonts","fontGlow","Letter glow %",35,0,100);color("Fonts","fontA","Letter color","F1E6FF");color("Fonts","fontB","Letter gradient","CCA4FF")
 S.example='hud.widget("status", "Ready", 8, 38)\nfunction onHealthChanged(hp, maxHP)\n  hud.widget("status", hud.join("HP: ", hp), 8, 38)\n  if hp > 0 and hp <= maxHP * 0.3 then\n    hud.animate("status", "pulse")\n  else\n    hud.animate("status", "none")\n  end\nend'
