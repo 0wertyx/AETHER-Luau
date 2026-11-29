@@ -31,11 +31,19 @@ M.assets={
  ["Spiral"]={meshes={123105999068410},textures={77635458723939},kind="halo"},
  ["Star"]={meshes={110290319937125},textures={107732817290356},kind="halo"},
  ["Void"]={meshes={91773872454573},textures={77635458723939},kind="halo"},
+ ["Blade"]={meshes={114822593247344},textures={125318390250507},kind="wing"},
+ ["Burnt Fallen"]={meshes={96309452433546},textures={100496372471015},kind="wing"},
+ ["Celestial Wing"]={meshes={139176954415026},textures={75259485559188},kind="wing"},
+ ["Frost"]={meshes={91398806280571},textures={120564907283562},kind="wing"},
+ ["Knife Wing"]={meshes={122209835669345},textures={87804578037697},kind="wing"},
+ ["Petal"]={meshes={128517887791139},textures={90087214489414},kind="wing"},
+ ["Royal"]={meshes={116254711647199},textures={121574126055093},kind="wing"},
+ ["Star Wings"]={meshes={128754454914368},textures={130094650764342},kind="wing"},
 }
 local widths={Kagune=6.5,Seraphim=7.5,Astral=7.5,Phoenix=7.5,Raven=7.5,Butterfly=7.5,["Crystal Wing"]=7.5,Celestial=2.5,Stellaris=2.7,Crown=2.5,Eclipse=2.7,Orbitals=2.7,Starfall=2.7}
 for name,def in pairs(M.assets) do
- def.name=if name=="Kagune" then "Rinkaku" else name
- def.width=widths[name] or 2.7
+ def.name=if name=="Kagune" then "Rinkaku" elseif name=="Celestial Wing" then "Celestial" else name
+ def.width=widths[name] or (if def.kind=="wing" then 7.5 else 2.7)
  def.yaw=if def.kind=="halo" then 0 else 180
 end
 local function rig(mesh,part,center,index,kind)
@@ -132,7 +140,7 @@ local function request(def)
  return e
 end
 function M.template(style,kind)
- local def=M.assets[style]
+ local def=M.assets[if kind=="wing" and style=="Celestial" then "Celestial Wing" else style]
  if not def or (kind=="halo")~=(def.kind=="halo") then return nil,nil,nil end
  local e=request(def)
  return def,e.model,if e.error then "Mesh unavailable: "..def.name elseif e.loading then "Loading "..def.name.."..." else nil

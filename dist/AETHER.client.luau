@@ -37,21 +37,6 @@ local function part(parent,name,size,shape,neon)
   CastShadow=false,Material=if neon==false then Enum.Material.SmoothPlastic else Enum.Material.Neon
  },parent)
 end
-local function wedge(parent,name)
- return U.new("WedgePart",{Name=name,Size=Vector3.one,Anchored=true,
-  CanCollide=false,CanTouch=false,CanQuery=false,CastShadow=false,
-  Material=Enum.Material.SmoothPlastic},parent)
-end
-local function is(style,...)
- for _,v in {...} do if style==v then return true end end
- return false
-end
-local wingFigures={["Prism Wings"]=3,["Triad Wings"]=3,["Hex Wings"]=6,["Star Wings"]=10,["Orbital Wings"]=16,["Diamond Wings"]=4}
-local function outlinePoint(index,sides,radius,star,phase)
- local angle=phase+index/sides*math.pi*2
- local r=radius*(if star and index%2==1 then .48 else 1)
- return Vector3.new(math.cos(angle)*r,math.sin(angle)*r,0)
-end
 local function segment(p,a,b,thick)
  local d=b-a
  if d.Magnitude<.001 then p.Transparency=1;return end
@@ -62,60 +47,10 @@ local function segment(p,a,b,thick)
  local cf=CFrame.lookAt((a+b)*.5,b)
  p.CFrame=if round then cf*CFrame.Angles(0,math.pi/2,0) else cf
 end
--- Each path is traced from one half of the supplied drawing in image coordinates.
--- Mirror the path around the centre seam, retaining gaps and internal facet lines.
--- All geometry is cosmetic only: anchored, noncolliding and nonqueryable.
-local sketchWings={
- ["Geo Bloom"]={origin={220,136},unit=61,colors={"D9A0FF","F4D3FF"},paths={
-  {220,136,127,10,84,95,48,48,56,94,14,54,88,188,88,158,120,121,114,158,156,87,220,136},
-  {120,53,125,69,136,80,123,82,123,96,115,85,108,95,111,81,104,70,116,69,120,53},
-  {78,100,78,124},{67,112,89,112}
- }},
- Kagune={origin={237,345},unit=70,colors={"C91435","FF455B"},paths={
-  {230,323,201,295,174,238,153,227,128,222,98,222,60,245,48,274,49,322,79,348,60,308,80,279,108,278,147,319},
-  {145,312,160,296,202,331,226,335},
-  {226,347,158,357,119,406,45,377,1,393,25,455,68,455,34,423,36,408,111,434,143,416,168,375,211,377,237,351},
-  {212,385,193,478,128,497,166,455,199,396,212,385}
- }},
- Seraphim={origin={270,685},unit=82,colors={"F8F5FF","ACD9FF"},paths={
-  {265,683,200,676,178,646,165,611,146,636,144,663},
-  {174,638,159,671},{185,655,178,694},{199,676,196,707},{215,679,219,710},{235,686,229,710},
-  {156,677,157,701},{181,700,189,721},{205,712,220,733},
-  {265,683,247,720,184,751,121,742,48,636,12,665,1,740,25,696,64,724,89,775,60,845,99,797,75,836,116,796,91,839,132,795,108,842,148,805,125,842,197,784,179,816,249,741,265,698},
-  {234,717,231,726}
- }},
- ["Burnt Fallen"]={origin={1411,12},unit=93,colors={"3D3038","BC5B43"},paths={
-  {1396,2,1370,85,1335,116,1287,129,1231,120,1167,116,1128,129,1112,159,1113,199,1146,229},
-  {1359,94,1380,134,1389,139},{1334,117,1364,159,1391,171},
-  {1281,118,1329,173,1347,182},{1228,116,1286,201,1321,218},
-  {1168,117,1212,173,1243,201},{1140,125,1160,178,1205,205},
-  {1124,141,1141,195,1183,218}
- }},
- ["Knife Wing"]={origin={1507,292},unit=62,colors={"E5E8F2","889CB9"},paths={
-  {1384,239,1447,346,1440,350,1428,329,1418,334,1383,272,1384,239},
-  {1338,288,1426,373,1416,383,1396,361,1388,369,1340,323,1338,288},
-  {1305,328,1379,389,1371,398,1357,385,1350,395,1303,354,1305,328},
-  {1392,479,1330,517,1360,521,1383,506,1380,494,1395,486,1392,479},
-  {1409,494,1415,495,1415,511,1424,513,1424,535,1406,551,1409,494}
- }},
- ["Crystal Wing"]={origin={1424,680},unit=90,colors={"82E5FF","B995FF"},paths={
-  {1418,643,1383,646,1342,713,1410,676,1418,643},
-  {1342,713,1331,674,1269,631,1241,650,1213,713,1269,677,1298,698,1342,713},
-  {1269,631,1298,698,1311,762,1269,705,1269,677},
-  {1213,713,1199,683,1138,673,1188,718,1213,713,1242,732,1253,791,1213,747,1213,713},
-  {1188,718,1171,743,1184,813,1206,741,1188,718},
-  {1311,762,1349,775,1362,844,1311,791,1311,762}
- }}
-}
-local function config(detail)
- if detail=="Balanced" then return 8,5,24,12
- elseif detail=="Ultra" then return 15,9,48,32
- else return 11,7,36,24 end
-end
 function A.new(parent,preview)
  return setmetatable({
-  parent=parent,preview=preview,feathers={},trims={},
-  parts={},frames={},geoWings={},sketchEdges={},diamonds={},diamondTime={},key="",paintAt=-1,walk=0,phase=0,lastAt=nil
+  parent=parent,preview=preview,
+  parts={},frames={},diamonds={},diamondTime={},key="",paintAt=-1,walk=0,phase=0,lastAt=nil
  },A)
 end
 function A:clear()
@@ -125,8 +60,7 @@ function A:clear()
  self.root=nil;self.highlight=nil;self.emitter=nil;self.trail=nil;self.light=nil;self.neonEnergy=0;self.neonHP=nil
  self.meshWing=nil;self.meshHalo=nil;self.meshWingTemplate=nil;self.meshHaloTemplate=nil;self.meshStatus=nil
  self.key="";self.char=nil;self.lastAt=nil;self.walk=0;self.phase=0;self.glowKey=nil;self.bindSettings=nil;self.bindBody=nil;self.bindHead=nil;self.settings=nil
- table.clear(self.feathers);table.clear(self.trims)
- table.clear(self.parts);table.clear(self.frames);table.clear(self.geoWings);table.clear(self.sketchEdges);table.clear(self.diamonds);table.clear(self.diamondTime)
+ table.clear(self.parts);table.clear(self.frames);table.clear(self.diamonds);table.clear(self.diamondTime)
 end
 function A:add(partInstance)
  partInstance:SetAttribute("AetherEmissive",partInstance.Material==Enum.Material.Neon)
@@ -161,59 +95,6 @@ function A:bind(char,body,head,s)
   return mesh
  end
  self.meshWing=attachMesh(wd,wt);self.meshHalo=attachMesh(hd,ht)
- if wd then
-  -- Published mesh style; do not substitute the old outline geometry.
- elseif s.wings and sketchWings[s.wingStyle] and not is(s.wingStyle,"Seraphim","Crystal Wing","Burnt Fallen","Knife Wing") then
-  local def=sketchWings[s.wingStyle]
-  for _,side in {-1,1} do
-   for index,path in def.paths do
-    for j=1,#path-2,2 do
-     local function vertex(k)
-      return Vector3.new(side*(def.origin[1]-path[k])/def.unit,(def.origin[2]-path[k+1])/def.unit,0)
-     end
-     local p0,p1=vertex(j),vertex(j+2)
-     if (p1-p0).Magnitude>.002 then
-      local edge=self:add(part(self.root,"SketchWingContour",Vector3.new(.03,.03,.03),Enum.PartType.Block,true))
-      edge.Transparency=1
-      local glow=self:add(part(self.root,"SketchWingGlow",Vector3.new(.03,.03,.03),Enum.PartType.Block,true))
-      glow.Transparency=1
-      table.insert(self.sketchEdges,{p=edge,glow=glow,a=p0,b=p1,side=side,index=index})
-     end
-    end
-   end
-  end
- elseif s.wings and wingFigures[s.wingStyle] then
-  local sides=wingFigures[s.wingStyle]
-  local count=if wdetail=="Ultra" then 5 elseif wdetail=="Balanced" then 3 else 4
-  for _,side in {-1,1} do
-   for tier=1,count do
-    local edges={}
-    for i=1,sides do edges[i]=self:add(part(self.root,"GeometricWingEdge",Vector3.one,Enum.PartType.Block,true)) end
-    local gem=self:add(part(self.root,"GeometricWingCore",Vector3.one,Enum.PartType.Ball,true))
-    table.insert(self.geoWings,{side=side,tier=tier,count=count,edges=edges,gem=gem,sides=sides})
-   end
-  end
- elseif s.wings then
-  local primary,secondary=config(wdetail)
-  local coverts=if wdetail=="Ultra" then 6 elseif wdetail=="Balanced" then 3 else 4
-  for _,side in {-1,1} do
-   for layer,count in {primary,secondary,coverts} do
-    for index=1,count do
-     local sharp=is(s.wingStyle,"Astral","Blade","Crystal","Storm","Frost","Knife Wing","Crystal Wing")
-     local core=self:add(part(self.root,"FeatherBody",Vector3.one,if sharp then Enum.PartType.Block else Enum.PartType.Ball,false))
-     if sharp then core.Material=Enum.Material.Metal end
-     local vein=self:add(part(self.root,"FeatherVein",Vector3.one,Enum.PartType.Cylinder,true))
-     local tip=self:add(if sharp then wedge(self.root,"FeatherFacet") else part(self.root,"FeatherTip",Vector3.one,Enum.PartType.Ball,false))
-     if sharp then tip.Material=Enum.Material.Metal end
-     table.insert(self.feathers,{core=core,vein=vein,tip=tip,index=index,count=count,side=side,layer=layer,sharp=sharp})
-    end
-   end
-   for i=1,3 do
-    local p=self:add(part(self.root,"WingFiligree",Vector3.one,Enum.PartType.Ball,true))
-    table.insert(self.trims,{p=p,side=side,index=i})
-   end
-  end
- end
  if s.neon then self.highlight=U.new("Highlight",{Name="Neon",Adornee=char,DepthMode=Enum.HighlightDepthMode.Occluded},self.root) end
  if not self.preview and (s.neon or s.aura or s.trail) then
   local a=self.scope:add(U.new("Attachment",{Name="AetherEmitter",Position=Vector3.new(0,.5,.5)},body))
@@ -231,23 +112,6 @@ function A:bind(char,body,head,s)
     Transparency=NumberSequence.new(.15,1)},a)
   end
  end
-end
-local function wingMetrics(style,v,layer)
- local broad=is(style,"Sylph","Butterfly","Petal")
- local dark=is(style,"Raven","Dusk","Eclipse","Fallen","Burnt Fallen")
- local sharp=is(style,"Astral","Blade","Crystal","Storm","Frost","Knife Wing","Crystal Wing")
- local long=is(style,"Phoenix","Celestial","Royal","Seraphim")
- local span=.28+2.08*v
- local y=.18+math.sin(v*math.pi*.72)*.83
- local length=1.05+v*1.20
- local width=.34-v*.09
- if broad then span*=.94;y+=.24;length*=.78;width*=1.4
- elseif dark then y-=.56*v;length*=1.12;width*=.94
- elseif sharp then y+=.32*v;length*=1.09;width*=.77
- elseif long then y+=.30*v;length*=1.17 end
- if layer==2 then span*=.72;y+=.20;length*=.70;width*=.86
- elseif layer==3 then span*=.48;y+=.36;length*=.47;width*=.80 end
- return span,y,length,width
 end
 function A:step(char,s,t)
  local body=char and (char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso") or char:FindFirstChild("HumanoidRootPart"))
@@ -270,89 +134,8 @@ function A:step(char,s,t)
  local walk=self.walk
  local time=if s.reduce then 0 else t
  if s.reduce then walk=0 end
- local walkPower=(s.walkIntensity or 65)/100
- local wingWalk=if s.wingWalk==false then 0 else walk*walkPower
- local scale=s.wingSpan/100*math.clamp(body.Size.X/2,.65,1.5)
- local beat=math.sin(time*s.wingBeat*.032)*.17
- local gait=math.sin(self.phase)*wingWalk
- local mount=body.CFrame*CFrame.new(0,.17,body.Size.Z*.6+.08)
  if self.meshWing then Meshes.step(self.meshWing,char,body,head,s,time,walk) end
  if self.meshHalo then Meshes.step(self.meshHalo,char,body,head,s,time,walk) end
- local function submit(p,cf)
-  p.CFrame=cf
- end
- for _,f in self.feathers do
-  local v=(f.index-1)/math.max(f.count-1,1)
-  local span,y,length,width=wingMetrics(s.wingStyle,v,f.layer)
-  local side=f.side
-  local sweep=math.rad(s.wingSweep)
-  local motion=if s.reduce then 0 else (s.sketchMotion or 70)/100
-  local rhythm=(beat+gait*(.08+.13*v))*motion
-  local drift=math.sin(time*1.6+v*2.2+f.layer*.5)*.04*motion
-  local basis=mount*CFrame.Angles(0,side*(rhythm-sweep*.53),side*rhythm*.10)
-    *CFrame.new(side*(.22+span)*scale,(y+drift)*scale,(.14+f.layer*.12+v*.18)*scale)
-    *CFrame.Angles(.13+v*.19,side*.13,-side*(.55+v*.75+gait*.05))
-  local len=length*scale
-  local wide=width*scale
-  local thick=(if f.sharp then .13 else .10)*scale
-  f.core.Size=Vector3.new(wide,len*.78,thick)
-  submit(f.core,basis*CFrame.new(0,len*.17,0))
-  if f.sharp then
-   f.tip.Size=Vector3.new(wide*.98,thick,len*.54)
-   submit(f.tip,basis*CFrame.new(0,len*.67,0)*CFrame.Angles(-math.pi/2,0,0))
-  else
-   f.tip.Size=Vector3.new(wide*.62,len*.55,thick*.79)
-   submit(f.tip,basis*CFrame.new(0,len*.54,-.015*scale))
-  end
-  f.vein.Size=Vector3.new(len*.64,math.max(.017,wide*.11),math.max(.017,wide*.11))
-  submit(f.vein,basis*CFrame.new(0,len*.21,-thick*.50)*CFrame.Angles(0,0,math.pi/2))
- end
- for _,f in self.geoWings do
-  local v=(f.tier-1)/math.max(1,f.count-1)
-  local phase=time*(s.wingBeat/100)*.72+f.tier*.42
-  local drift=if s.reduce then 0 else math.sin(phase)*.12
-  local basis=mount*CFrame.Angles(0,f.side*(beat+gait*.18-math.rad(s.wingSweep)*.35),0)
-   *CFrame.new(f.side*(.85+v*2.35)*scale,(.05+v*.75+drift)*scale,.35*scale)
-   *CFrame.Angles(.1+drift,f.side*.18,-f.side*(.38+v*.65))
-  local radius=(.83-v*.31)*scale*(1+drift*.24)
-  local spin=if s.reduce then 0 else f.side*phase*.55
-  local function point(i)
-   local p=outlinePoint(i,f.sides,radius,s.wingStyle=="Star Wings",spin)
-   if s.wingStyle=="Prism Wings" then p=Vector3.new(p.X,p.Y,p.Y*.28) end
-   if s.wingStyle=="Triad Wings" then p=Vector3.new(p.X*.75,p.Y*1.35,0) end
-   return basis:PointToWorldSpace(p)
-  end
-  local previous=point(0)
-  for i,p in f.edges do local nextPoint=point(i);segment(p,previous,nextPoint,.055*scale);previous=nextPoint end
-  f.gem.Size=Vector3.one*(.12+.025*math.sin(phase))*scale
-  f.gem.CFrame=basis*CFrame.Angles(phase*.5,phase*.7,0)
- end
- -- Shared movement per side keeps the traced outlines connected.
- if #self.sketchEdges>0 then
-  local def=sketchWings[s.wingStyle]
-  local motion=if s.reduce then 0 else s.sketchMotion/100
-  local hover=math.sin(time*1.8)*.10*motion
-  local flap=(beat+gait*.09)*motion
-  local span=scale
-  local glow=s.sketchGlow/100
-  local bases={}
-  for _,side in {-1,1} do
-   bases[side]=mount*CFrame.new(side*.28*span,hover*span,.26*span)*CFrame.Angles(0,side*(flap-math.rad(s.wingSweep)*.25),-side*math.sin(time*1.25)*.025*motion)
-  end
-  local primary=if s.sketchColors then U.hex(def.colors[1]) else U.hex(s.wingColor)
-  local secondary=if s.sketchColors then U.hex(def.colors[2]) else U.hex(s.secondary)
-  for _,f in self.sketchEdges do
-   local basis=bases[f.side]
-   local p0=basis:PointToWorldSpace(f.a*span)
-   local p1=basis:PointToWorldSpace(f.b*span)
-   local width=(if s.wingStyle=="Burnt Fallen" then .040 else .052)*span
-   local color=if s.wingRainbow then Color3.fromHSV((time*.10+f.index*.13)%1,.62,1) else primary:Lerp(secondary,((f.index-1)%4)/5)
-   segment(f.p,p0,p1,width);f.p.Color=color
-   if glow>0 then
-    segment(f.glow,p0,p1,width*(1.8+glow));f.glow.Color=color;f.glow.Transparency=1-glow*.24
-   else f.glow.Transparency=1 end
-  end
- end
  -- Red above the raised hand, blue below the opposite hand. Independent timers
  -- preserve opposite rotation and allow either effect to be toggled on its own.
  for index,key in {"redDiamond","blueDiamond"} do
@@ -401,30 +184,9 @@ function A:step(char,s,t)
    end
   end
  end
- for _,f in self.trims do
-  local v=(f.index-1)/4
-  local a=mount*CFrame.Angles(0,f.side*(beat+gait*.15-math.rad(s.wingSweep)),0)
-  f.p.Size=Vector3.new(.09,.09,.09)*scale
-  submit(f.p,a*CFrame.new(f.side*(.38+v*1.65)*scale,(-.19+v*.3)*scale,.42*scale))
- end
  if t-self.paintAt>=.09 or self.settings~=s then
   self.settings=s;self.paintAt=t
   local accent=U.hex(s.secondary)
-  local wingColor=U.hex(s.wingColor)
-  for _,f in self.feathers do
-   local v=(f.index-1)/math.max(f.count-1,1)
-   local color=if s.wingRainbow then Color3.fromHSV((time*.1+v*.25+f.layer*.1)%1,.56,1)
-    else wingColor:Lerp(accent,math.clamp(v*.32+(.11*(f.layer-1)),0,.6))
-   if is(s.wingStyle,"Fallen","Burnt Fallen","Raven","Dusk","Eclipse") then color=color:Lerp(Color3.fromRGB(28,22,44),.66) end
-   f.core.Color=color:Lerp(Color3.new(1,1,1),if f.layer==3 then .22 else .07)
-   f.vein.Color=color:Lerp(accent,.56)
-   f.tip.Color=color:Lerp(accent,if f.sharp then .42 else .23)
-  end
-  for _,f in self.trims do f.p.Color=accent:Lerp(wingColor,f.index*.1) end
-    for _,g in self.geoWings do
-   for i,p in g.edges do p.Color=if s.wingRainbow then Color3.fromHSV((time*.09+i/#g.edges+g.tier*.13)%1,.55,1) else wingColor:Lerp(accent,(i/#g.edges)*.6) end
-   g.gem.Color=accent
-  end
    if self.emitter then
    self.emitter.Color=ColorSequence.new(U.hex(s.auraColor),accent)
    self.emitter.Rate=if s.reduce then 0 else s.auraRate
@@ -3166,11 +2928,19 @@ M.assets={
  ["Spiral"]={meshes={123105999068410},textures={77635458723939},kind="halo"},
  ["Star"]={meshes={110290319937125},textures={107732817290356},kind="halo"},
  ["Void"]={meshes={91773872454573},textures={77635458723939},kind="halo"},
+ ["Blade"]={meshes={114822593247344},textures={125318390250507},kind="wing"},
+ ["Burnt Fallen"]={meshes={96309452433546},textures={100496372471015},kind="wing"},
+ ["Celestial Wing"]={meshes={139176954415026},textures={75259485559188},kind="wing"},
+ ["Frost"]={meshes={91398806280571},textures={120564907283562},kind="wing"},
+ ["Knife Wing"]={meshes={122209835669345},textures={87804578037697},kind="wing"},
+ ["Petal"]={meshes={128517887791139},textures={90087214489414},kind="wing"},
+ ["Royal"]={meshes={116254711647199},textures={121574126055093},kind="wing"},
+ ["Star Wings"]={meshes={128754454914368},textures={130094650764342},kind="wing"},
 }
 local widths={Kagune=6.5,Seraphim=7.5,Astral=7.5,Phoenix=7.5,Raven=7.5,Butterfly=7.5,["Crystal Wing"]=7.5,Celestial=2.5,Stellaris=2.7,Crown=2.5,Eclipse=2.7,Orbitals=2.7,Starfall=2.7}
 for name,def in pairs(M.assets) do
- def.name=if name=="Kagune" then "Rinkaku" else name
- def.width=widths[name] or 2.7
+ def.name=if name=="Kagune" then "Rinkaku" elseif name=="Celestial Wing" then "Celestial" else name
+ def.width=widths[name] or (if def.kind=="wing" then 7.5 else 2.7)
  def.yaw=if def.kind=="halo" then 0 else 180
 end
 local function rig(mesh,part,center,index,kind)
@@ -3267,7 +3037,7 @@ local function request(def)
  return e
 end
 function M.template(style,kind)
- local def=M.assets[style]
+ local def=M.assets[if kind=="wing" and style=="Celestial" then "Celestial Wing" else style]
  if not def or (kind=="halo")~=(def.kind=="halo") then return nil,nil,nil end
  local e=request(def)
  return def,e.model,if e.error then "Mesh unavailable: "..def.name elseif e.loading then "Loading "..def.name.."..." else nil
@@ -7383,7 +7153,7 @@ for _,row in {{"hp","Health",3,9},{"clock","Clock",3,96},{"profile","Player card
 end
 toggle("Character","walkAnimation","Custom walking animation",false);choice("Character","motionPlayback","Animation playback","Local",{"Local","Replicated"});choice("Character","walkStyle","Walking style","Natural",{"Natural","Heroic","Floating","Bouncy","Glide","Ethereal","Toy","Robot","Ninja","Bubbly","Stylish","Mage","Levitation","Oldschool","Vampire","Astronaut","Zombie","Cartoony",
  "Angel Glide","Bat Swoop","Mermaid Drift","Serpent Slither","Cartwheel Flow","Rubberhose","Dream Sleep","Plushie","Cat Paws","Shy Kawaii","Gymnast","Skip Hop","Reindeer Prance","Fighter","Harpy Glide","Godly Aura","Wavy Expressive","Retro Zombie","Tsundere","Doll Walk","Skater","Little Duck","Floating Head","Dark Aura","Anime Hero","Headless Float"});range("Character","walkIntensity","Walking intensity %",65,0,100);text("Character","motionStudioConfig","Motion Studio configuration","",2048);toggle("Character","aura","Aura particles",false);toggle("Character","trail","Motion trail",false);range("Character","auraRate","Emission / second",12,1,45);range("Character","trailLife","Trail lifetime (ms)",400,80,1300);color("Character","auraColor","Aura color","C4A3FF")
-toggle("Wings","wings","Show wings",false);choice("Wings","wingStyle","Silhouette","Seraph",{"Seraph","Blade","Sylph","Phoenix","Frost","Butterfly","Raven","Celestial","Crystal","Dusk","Petal","Storm","Royal","Eclipse","Prism Wings","Triad Wings","Hex Wings","Star Wings","Orbital Wings","Diamond Wings","Geo Bloom","Kagune","Seraphim","Burnt Fallen","Knife Wing","Crystal Wing","Astral","Fallen"});range("Wings","wingSpan","Span %",100,50,175);range("Wings","wingSweep","Sweep (degrees)",24,-25,65);range("Wings","wingBeat","Flap speed %",90,0,200);color("Wings","wingColor","Feather color","B49BFF");toggle("Wings","wingRainbow","Prismatic feathers",false);choice("Wings","wingDetail","Feather detail","High",{"Balanced","High","Ultra"});toggle("Wings","wingWalk","Walking wing reaction",true);toggle("Wings","sketchColors","Original sketch palette",true);range("Wings","sketchGlow","Wing neon glow %",80,0,100);range("Wings","sketchMotion","Floating motion %",70,0,150);toggle("Wings","redDiamond","Red rotating diamond",false);toggle("Wings","blueDiamond","Blue rotating diamond",false);range("Wings","diamondSpeed","Diamond rotation %",100,0,200);range("Wings","diamondSize","Diamond size %",100,50,175);toggle("Wings","diamondEcho","Diamond rotation echoes",true)
+toggle("Wings","wings","Show wings",false);choice("Wings","wingStyle","Silhouette","Seraphim",{"Seraphim","Blade","Astral","Phoenix","Raven","Butterfly","Celestial","Frost","Petal","Royal","Burnt Fallen","Knife Wing","Crystal Wing","Star Wings","Kagune"});range("Wings","wingSpan","Span %",100,50,175);range("Wings","wingSweep","Sweep (degrees)",24,-25,65);range("Wings","wingBeat","Flap speed %",90,0,200);color("Wings","wingColor","Feather color","B49BFF");toggle("Wings","wingRainbow","Prismatic feathers",false);choice("Wings","wingDetail","Feather detail","High",{"Balanced","High","Ultra"});toggle("Wings","wingWalk","Walking wing reaction",true);toggle("Wings","sketchColors","Original sketch palette",true);range("Wings","sketchGlow","Wing neon glow %",80,0,100);range("Wings","sketchMotion","Floating motion %",70,0,150);toggle("Wings","redDiamond","Red rotating diamond",false);toggle("Wings","blueDiamond","Blue rotating diamond",false);range("Wings","diamondSpeed","Diamond rotation %",100,0,200);range("Wings","diamondSize","Diamond size %",100,50,175);toggle("Wings","diamondEcho","Diamond rotation echoes",true)
 toggle("Halos","halo","Show halo",false);choice("Halos","haloStyle","Orbit form","Ring",{"Ring","Classic Ring","Binary","Crown","Aether Crown","Spiral","Starfall","Lunar","Orbitals","Prism","Eclipse","Comet","Hexagon","Octagon","Star","Double Diamond","Void","Celestial","Stellaris","Cosmic","Cluster Halo","Fallen Fragments"});range("Halos","haloRadius","Radius %",88,45,175);range("Halos","haloHeight","Height above head %",105,55,220);range("Halos","haloSpin","Orbit speed %",75,0,200);color("Halos","haloColor","Halo color","FFB4D6");toggle("Halos","haloRainbow","Prismatic halo",false);choice("Halos","haloDetail","Halo geometry detail","High",{"Balanced","High","Ultra"});toggle("Halos","haloWalk","Walking halo reaction",true);range("Halos","haloGlow","Halo glow %",75,0,100)
 -- Old layered halo settings are retired; migration below reads supported styles.
 S.haloV2Styles={}
@@ -7649,6 +7419,11 @@ function S.settings(v,group)
   local ok,value=pcall(S.value,k,x)
   if ok then r[k]=value;count+=1 end
  end
+ if not group or group=="Wings" then
+  if v.wingStyle~=nil and not table.find(S.defs.wingStyle.min,v.wingStyle) then
+   r.wings=false;r.wingStyle="Seraphim"
+  end
+ end
  if not group or group=="Halos" then
   if v.halo==true and v.haloStyle~=nil and not table.find(S.defs.haloStyle.min,v.haloStyle) then
    r.halo=false;r.haloStyle="Ring"
@@ -7748,7 +7523,7 @@ for _,row in {
  {"Amber Horizon","442C35","DF8652","FFE0A6",26,56,176,114,14,12,8,22,45,20},
  } do table.insert(S.skies,row) end
 function S.sky(row) return {ambient=true,skyA=row[2],skyB=row[3],skyC=row[4],fog=row[5],bloom=0,time=row[7],light=row[8],saturation=row[9],worldContrast=row[10] or 0,worldExposure=0,worldGlare=row[12] or 0,worldRays=row[13] or 0,worldFocus=row[14] or 0,worldFocusDistance=60,worldBloomSize=26} end
-S.presets={Theme={Violet={accent="A68AFF",secondary="FF89C7",glassColor="211C35"},Ocean={accent="68CEF4",secondary="9B91FF",glassColor="112636"},Rose={accent="F699C6",secondary="D8A5FF",glassColor="301B31"}},HUD={Classic={hpX=82,hpY=13,clockX=3,clockY=93,compact=false},Broadcast={hpX=3,hpY=78,clockX=95,clockY=5,hpScale=115},Compact={compact=true,hpX=96,hpY=16,hpScale=80}},Motion={Calm={speed=70,duration=520},Swift={speed=155,duration=150},Still={reduce=true}},Wings={Seraph={wings=true,wingStyle="Seraph",wingSpan=115},Blade={wings=true,wingStyle="Blade",wingColor="76E3FF"},Sylph={wings=true,wingStyle="Sylph",wingRainbow=true}},Halos={Crown={halo=true,haloStyle="Crown"},Binary={halo=true,haloStyle="Binary",haloColor="82D9FF"}},Character={},Neon={},Cursor={Aurora={cursor=true,cursorShape="Rounded Triangle",cursorRainbow=true},Diamond={cursor=true,cursorShape="Diamond",hotX=50,hotY=50}},Camera={Portrait={camera=true,cameraMode="Orbit",fov=55,radius=8,lock=false},Shoulder={camera=true,cameraMode="Follow",lock=true}},Fonts={Terminal={font="Code",weight="Bold",fontAsset="",fontGradient=false},Soft={font="FredokaOne",weight="Regular",fontAsset=""}},Indicators={},Ambient={},Scripts={Vitals={cue=S.example}}}
+S.presets={Theme={Violet={accent="A68AFF",secondary="FF89C7",glassColor="211C35"},Ocean={accent="68CEF4",secondary="9B91FF",glassColor="112636"},Rose={accent="F699C6",secondary="D8A5FF",glassColor="301B31"}},HUD={Classic={hpX=82,hpY=13,clockX=3,clockY=93,compact=false},Broadcast={hpX=3,hpY=78,clockX=95,clockY=5,hpScale=115},Compact={compact=true,hpX=96,hpY=16,hpScale=80}},Motion={Calm={speed=70,duration=520},Swift={speed=155,duration=150},Still={reduce=true}},Wings={Seraphim={wings=true,wingStyle="Seraphim",wingSpan=115},Blade={wings=true,wingStyle="Blade",wingColor="76E3FF"}},Halos={Crown={halo=true,haloStyle="Crown"},Binary={halo=true,haloStyle="Binary",haloColor="82D9FF"}},Character={},Neon={},Cursor={Aurora={cursor=true,cursorShape="Rounded Triangle",cursorRainbow=true},Diamond={cursor=true,cursorShape="Diamond",hotX=50,hotY=50}},Camera={Portrait={camera=true,cameraMode="Orbit",fov=55,radius=8,lock=false},Shoulder={camera=true,cameraMode="Follow",lock=true}},Fonts={Terminal={font="Code",weight="Bold",fontAsset="",fontGradient=false},Soft={font="FredokaOne",weight="Regular",fontAsset=""}},Indicators={},Ambient={},Scripts={Vitals={cue=S.example}}}
 for _,v in S.shapes do S.presets.Indicators[v]={shape=v,indicators=true} end
 -- Complete monochrome glass theme; only appearance settings are changed.
 local monoGlass={
