@@ -768,78 +768,6 @@ local function visualsHub(a,kind,ui)
  ui.page:on(prev.Activated,function() move(-1) end);ui.page:on(nextButton.Activated,function() move(1) end)
  ui:watch(drawCards);buildEditor();queueThumbnails()
 end
-local function configs(ui,a)
- local selected=a.configSelection
- local current=a.bank.profiles
- local status=ui:note("",38)
- ui:watch(function() status.Text=a.store.status end)
- ui:title("CONFIG MANAGER")
- ui:note("Save HUD, cosmetics, and Volleyball module switches and modes together in each profile.",46)
- local list=names(current)
- if #list==0 then ui:note("No configurations yet. Enter a name and save.",28)
- else ui:chips(list,function(n) a.configSelection=n;a.configName=n;a.confirmDelete=nil;ui:open("Profiles") end,2,function() return selected or "" end) end
- local input=ui:box("Config name",a.configName or selected or "My setup",32)
- ui.page:on(input:GetPropertyChangedSignal("Text"),function() a.configName=input.Text end)
- local function validName()
-  local n=input.Text:match("^%s*(.-)%s*$")
-  assert(#n>0 and #n<=48 and not n:match("^@") and not n:find("%c"),"Enter a valid config name")
-  return n
- end
- local function commit(bank,n,message)
-  a:library(bank);a.configSelection=n;a.configName=n or ""
-  a.store:save();ui:open("Profiles");ui:message(message.." · "..a.store.status)
- end
- ui:chips({"Save new","Load","Update selected"},function(op)
-  local draft=S.copy(a.bank)
-  if op=="Load" then
-   assert(selected and current[selected],"Select a saved config")
-   a:replace(S.copy(current[selected]));a.store:save();ui:message("Loaded "..selected)
-  elseif op=="Update selected" then
-   assert(selected and current[selected],"Select a saved config")
-   draft.profiles[selected]=S.settings(a.s);commit(draft,selected,"Updated "..selected)
-  else
-   local n=validName();assert(not current[n],"Name exists; use Update selected")
-   draft.profiles[n]=S.settings(a.s);commit(draft,n,"Saved "..n)
-  end
- end,3)
- ui:chips({"Rename","Duplicate","Delete"},function(op)
-  assert(selected and current[selected],"Select a saved config")
-  local draft=S.copy(a.bank)
-  if op=="Delete" then
-   if a.confirmDelete~=selected then a.confirmDelete=selected;ui:message("Click Delete again to remove "..selected);return end
-   a.confirmDelete=nil;draft.profiles[selected]=nil;commit(draft,nil,"Deleted "..selected)
-  else
-   local n=validName();assert(not current[n],"Name already exists")
-   draft.profiles[n]=S.copy(current[selected]);if op=="Rename" then draft.profiles[selected]=nil end
-   commit(draft,n,"Saved "..n)
-  end
- end,3)
- ui:title("STORAGE")
- ui:note(if a.store.device then "Device storage: two alternating, validated JSON slots. Auto-save and restore on restart. Module preferences included." elseif a.store.remote then "Server storage available. Durable saving depends on the game's DataStore configuration." else "No device file API. Session only; use JSON backup to keep configs after exit.",62)
- ui:chips({"Save now","Reload bank"},function(op) if op=="Save now" then a.store:save() else a.store:read(true) end;ui:message(a.store.status);if not ui.page.dead then ui:sync() end end,2)
- ui:chips({if a.showConfigJSON then "Hide JSON tools" else "Advanced / JSON backup"},function() a.showConfigJSON=not a.showConfigJSON;ui:open("Profiles") end,1)
- if a.showConfigJSON then
-  local transfer=ui:box("JSON backup",a.transfer or "",100)
-  ui.page:on(transfer.FocusLost,function() a.transfer=transfer.Text end)
-  ui:chips({"Export bank","Import bank"},function(op)
-   if op=="Export bank" then
-    a.transfer=Http:JSONEncode({format="aether.bank/1",data=a.bank});transfer.Text=a.transfer;transfer:CaptureFocus();transfer.CursorPosition=#transfer.Text+1;transfer.SelectionStart=1
-   else
-    assert(#transfer.Text<=110100,"Import too large")
-    local v=Http:JSONDecode(transfer.Text)
-    assert(type(v)=="table" and (v.format=="aether.bank/1" or v.format=="aether.device/1") and type(v.data)=="table","Invalid bank format")
-    local bank=S.bank(v.data)
-    local changed=0
-    for k,value in bank.settings do
-     if type(value)~="table" and a.s[k]~=value then changed+=1 end
-    end
-    a:restore(bank);a:dirty()
-    local saved=a.store:save()
-    ui:message("Bank imported · "..tostring(changed).." scalar settings changed · "..(saved and "save accepted" or "save failed").." · "..a.store.status)
-   end
-  end,2)
- end
-end
 local function airControls(ui,a)
   ui:title("AIR REDIRECTION")
   ui:control("airControl");ui:control("airControlStrength");ui:control("airControlSpeed");ui:control("airTiltAngle");ui:control("bunnyHop")
@@ -922,7 +850,7 @@ function E.render(a,tab,ui)
  if tab=="Dashboard" then
   preview(ui,a);ui:title("AETHER / OVERVIEW")
   ui:note("Choose a branch on the left. Visual collections, interface settings and profiles are organized separately.",50)
-  ui:chips({"Interface","Profiles","Halos","Wings"},function(n) ui:open(n) end,2)
+  ui:chips({"Interface","Halos","Wings"},function(n) ui:open(n) end,2)
  elseif tab=="Interface" then
   local selected=ui.appearanceSelection
   local d=selected and S.appearanceById[selected]
@@ -1285,7 +1213,6 @@ function E.render(a,tab,ui)
   end
   airControls(ui,a)
  elseif tab=="Fonts" then local text=ui:note(a.s.sample,62);text:SetAttribute("AETHERKeepFontColor",true);text.TextXAlignment=Enum.TextXAlignment.Center;local gradient=U.gradient(text,Color3.new(),Color3.new(),10);local glow=U.stroke(text,U.hex(a.s.fontB),.8);glow.ApplyStrokeMode=Enum.ApplyStrokeMode.Contextual;ui:watch(function() local s=a.s;text.Text=s.sample;text.FontFace=U.font(s);text.TextSize=s.fontSize*.23;text.TextColor3=if s.fontGradient then Color3.new(1,1,1) else U.hex(s.fontA);text.TextStrokeTransparency=1-s.fontOutline/100;gradient.Enabled=s.fontGradient;gradient.Color=ColorSequence.new(U.hex(s.fontA),U.hex(s.fontB));glow.Color=U.hex(s.fontB);glow.Transparency=1-s.fontGlow*.008;glow.Thickness=1+s.fontGlow*.023 end);local query=ui:box("Search native typefaces",a.fontQuery or "",32,function(q) if q~=(a.fontQuery or "") then a.fontQuery=q;ui:open("Fonts") end end);local fonts={};for _,n in S.fonts do if n:lower():find((a.fontQuery or ""):lower(),1,true) then table.insert(fonts,n) end end;ui:chips(fonts,function(n) a:patch({font=n,fontAsset=""}) end,3,function() return a.s.font end);ui:group(tab,{font=true});preset(ui,a,tab)
- elseif tab=="Profiles" then configs(ui,a)
  elseif tab=="Diagnostics" then local info=ui:note("",54);local log=ui:box("Session events","",165);log.TextEditable=false;local function refresh() info.Text=string.format("%s  ·  HP %s / %s  ·  %d tracked\n%s",a.mode,tostring(a.frame.hp),tostring(a.frame.max),#a.frame.targets,a.store.status);log.Text=table.concat(a.logs,"\n") end;ui:chips({"Refresh","Clear log","Reset settings"},function(n) if n=="Clear log" then table.clear(a.logs) elseif n=="Reset settings" then a:replace(S.defaults()) end;refresh() end,3);refresh();ui:title("SESSION");ui:note("Unload stops AETHER, removes its HUD and effects, and releases its camera and mouse controls. Export a bank first to retain local-only settings.",52);-- Allocate one confirmation row, once per Diagnostics page. Never append rows from clicks.
   local page=ui.page
   local row=ui:row(40,"UnloadConfirmation")

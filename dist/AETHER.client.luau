@@ -866,7 +866,7 @@ local Constellation=__aether_require("Constellation")
 local UI={};UI.__index=UI
 local bg=Color3.fromRGB(19,16,32);local dim=Color3.fromRGB(173,163,197);local soft=Color3.fromRGB(43,35,60)
 local branches={
- {name="Main",tabs={"Dashboard","Profiles","Diagnostics"}},
+ {name="Main",tabs={"Dashboard","Diagnostics"}},
  {name="Visuals",tabs={"Character","Wings","Halos","Ambient","Indicators","Cursor"}},
  {name="Utility",tabs={"Interaction","Volleyball"}},
  {name="Interface",tabs={"Interface","Clock","FPS","Top Panel","Input Display","Reticle","Keybinds","Quick Menu","Practice Display","Fonts"}},
@@ -1032,16 +1032,6 @@ local searchSections={
  {"Volleyball","ServePower"},
  {"Volleyball","SetPower"},
  {"Volleyball","Speed"},
- {"Profiles","Save new"},
- {"Profiles","Load"},
- {"Profiles","Update selected"},
- {"Profiles","Rename"},
- {"Profiles","Duplicate"},
- {"Profiles","Delete"},
- {"Profiles","Save now"},
- {"Profiles","Reload bank"},
- {"Profiles","Export bank"},
- {"Profiles","Import bank"},
  {"Wings","Wing styles"},
  {"Halos","Halo styles"},
  {"Character","Walk animation"},
@@ -1652,6 +1642,270 @@ function UI.new(app,gui,scope)
  end
  self.homeButton=U.button(self.modeBar,"HOME");self.homeButton.Position=UDim2.new(.8,2,0,3);self.homeButton.Size=UDim2.new(.2,-6,1,-6);self.homeButton.ZIndex=13;self.homeButton.TextSize=10
  scope:on(self.homeButton.Activated,function() self:resetWorkspace(Input:IsKeyDown(Enum.KeyCode.LeftShift) or Input:IsKeyDown(Enum.KeyCode.RightShift)) end)
+ -- A compact, screen-space config tree using the same glass and chevrons as the native branches.
+ local cfgLayer=U.frame(self.panel,"ConfigOverlay",UDim2.fromOffset(0,0),UDim2.fromScale(1,1),nil,1)
+ cfgLayer.ZIndex=24;cfgLayer.Active=false
+ self.configNodes={}
+ local expanded=false
+ local records,wirePool={},{}
+ local defs={{"Root","CONFIG MANAGER","КОНФИГУРАЦИИ",190},{"Profiles","Profiles","Профили",184},{"AutoLoad","AutoLoad","Автозагрузка",184},{"Storage","Storage","Хранилище",184}}
+ local openBranch={}
+ local jsonOpen=false;local deleteConfirm=nil
+ local Http=game:GetService("HttpService")
+ local wireKey=nil
+ local function tr(en,ru)
+  return if self.app.s.language=="Russian" then ru else en
+ end
+ local function defaultPoint(id)
+  local sz=self.panel.AbsoluteSize
+  local base=math.max(12,math.round(sz.Y*.045))+103
+  local spacing=math.min(204,math.max(110,(sz.X-36)/3))
+  local x,y=sz.X*.5,base
+  if id~="Root" then
+   local index=if id=="Profiles" then -1 elseif id=="Storage" then 1 else 0
+   if sz.X<600 then y=base+58+(index+1)*48
+   else x+=index*spacing;y+=61 end
+  end
+  return {x=x/math.max(1,sz.X),y=y/math.max(1,sz.Y)}
+ end
+ local function placeNode(frame,point)
+  local sz=self.panel.AbsoluteSize
+  local w,h=frame.Size.X.Offset,frame.Size.Y.Offset
+  local x=math.clamp(point.x*sz.X,w*.5+5,math.max(w*.5+5,sz.X-w*.5-5))
+  local y=math.clamp(point.y*sz.Y,4,math.max(4,sz.Y-h-5))
+  frame.Position=UDim2.fromOffset(x,y)
+ end
+ local function links()
+  local root=self.configNodes.Root
+  if not root then return end
+  local st=self.app.s
+  local signature={tostring(expanded),st.accent}
+  for _,d in defs do
+   local n=self.configNodes[d[1]]
+   if n then signature[#signature+1]=tostring(n.Position);signature[#signature+1]=tostring(n.Size) end
+  end
+  local key=table.concat(signature,"|")
+  if key==wireKey then return end
+  wireKey=key
+  local tint=U.hex(st.accent):Lerp(Color3.new(1,1,1),.25)
+  local index=0
+  local function segment(a,b)
+   index+=1
+   local line=wirePool[index]
+   if not line then
+    line=U.frame(cfgLayer,"ConfigCurve",nil,UDim2.fromOffset(1,1),tint,.28)
+    line.AnchorPoint=Vector2.new(.5,.5);line.ZIndex=24;line.Active=false;line.Interactable=false
+    U.corner(line,2);wirePool[index]=line
+   end
+   local delta=b-a;local m=(a+b)*.5
+   line.Position=UDim2.fromOffset(m.X,m.Y);line.Size=UDim2.fromOffset(delta.Magnitude+1,1.5)
+   line.Rotation=math.deg(math.atan2(delta.Y,delta.X));line.BackgroundColor3=tint;line.Visible=true
+  end
+  if expanded then
+   local a=Vector2.new(root.Position.X.Offset,root.Position.Y.Offset+root.Size.Y.Offset)
+   for _,id in {"Profiles","AutoLoad","Storage"} do
+    local n=self.configNodes[id]
+    if n then
+     local b=Vector2.new(n.Position.X.Offset,n.Position.Y.Offset)
+     local curve=math.max(18,math.abs(b.Y-a.Y)*.55)
+     local p1=a+Vector2.new(0,curve);local p2=b-Vector2.new(0,curve)
+     local prev=a
+     for i=1,20 do
+      local t=i/20;local v=1-t
+      local p=a*v^3+p1*(3*v*v*t)+p2*(3*v*t*t)+b*t^3
+      segment(prev,p);prev=p
+     end
+    end
+   end
+  end
+  for i=index+1,#wirePool do wirePool[i].Visible=false end
+ end
+ local function act(fn)
+  local ok,err=pcall(fn)
+  self.cfgFeedback=if ok then self.app.store.status else tostring(err)
+  self:message(self.cfgFeedback);self:sync()
+ end
+ local function btn(record,en,ru,y,fn)
+  local b=U.button(record.frame,en)
+  b.Position=UDim2.fromOffset(8,y);b.Size=UDim2.new(1,-16,0,27);b.ZIndex=27;b.TextSize=12
+  b.TextXAlignment=Enum.TextXAlignment.Left
+  U.new("UIPadding",{PaddingLeft=UDim.new(0,9),PaddingRight=UDim.new(0,5)},b)
+  U.corner(b,7)
+  record.actions[#record.actions+1]={button=b,en=en,ru=ru}
+  scope:on(b.Activated,fn);return b
+ end
+ local function toggleNode(id)
+  if id=="Root" then expanded=not expanded
+  else
+   local opening=not openBranch[id]
+   if opening and self.panel.AbsoluteSize.X<600 then table.clear(openBranch) end
+   openBranch[id]=opening
+  end
+  self:syncConfigOverlay()
+ end
+ for _,d in defs do
+  local id,title,width=d[1],d[2],d[4]
+  local frame=U.frame(cfgLayer,"Config"..id,nil,UDim2.fromOffset(width,32),bg,.18)
+  frame.AnchorPoint=Vector2.new(.5,0);frame.ZIndex=25;frame.Active=true;frame.ClipsDescendants=false;U.corner(frame,if id=="Root" then 15 else 12)
+  self.configNodes[id]=frame
+  local header=U.label(frame,title,if id=="Root" then 12 else 13,UDim2.fromOffset(11,0),UDim2.new(1,-34,0,32))
+  header.ZIndex=26;header.Active=true;header.TextXAlignment=if id=="Root" then Enum.TextXAlignment.Center else Enum.TextXAlignment.Left
+  local hit=U.new("TextButton",{Name="NodeHeader",Text="",AutoButtonColor=false,BackgroundTransparency=1,Size=UDim2.new(1,0,0,32),ZIndex=28},frame)
+  local arrow=chevron(hit);arrow.Position=UDim2.new(1,-16,.5,0);arrow.Rotation=-90
+  local record={frame=frame,header=header,arrow=arrow,actions={},height=32,opened=false,def=d}
+  records[id]=record
+  local function port(y)
+   local p=U.frame(frame,"ConfigPort",UDim2.new(.5,0,y,0),UDim2.fromOffset(5,5),Color3.new(1,1,1),.12)
+   p.AnchorPoint=Vector2.new(.5,.5);p.ZIndex=26;p.Active=false;p.Interactable=false;U.corner(p,5)
+   return p
+  end
+  record.port=port(if id=="Root" then 1 else 0)
+  record.expandedHeight=32
+  scope:on(hit.InputBegan,function(i)
+   if not self.app.store then return end
+   if i.UserInputType~=Enum.UserInputType.MouseButton1 and i.UserInputType~=Enum.UserInputType.Touch then return end
+   local start=Vector2.new(frame.Position.X.Offset,frame.Position.Y.Offset)
+   local moved=false
+   self:begin(i,function(pos,origin)
+    local delta=pos-origin
+    if delta.Magnitude>5 then moved=true end
+    if not moved then return end
+    local sz=self.panel.AbsoluteSize;local next=start+delta
+    placeNode(frame,{x=next.X/math.max(1,sz.X),y=next.Y/math.max(1,sz.Y)});links()
+   end,start)
+   if self.drag then self.drag.finish=function()
+    if not moved then toggleNode(id);return end
+    local sz=self.panel.AbsoluteSize;local b=S.copy(self.app.bank)
+    b.configMeta.positions[id]={x=frame.Position.X.Offset/math.max(1,sz.X),y=frame.Position.Y.Offset/math.max(1,sz.Y)}
+    self.app:library(b);self.app.store:save();self:syncConfigOverlay()
+   end end
+  end)
+  if id=="Profiles" then
+   record.expandedHeight=251
+   self.cfgProfile=btn(record,"Select profile","Выбрать профиль",39,function()
+    local names={};for n in self.app.bank.profiles do table.insert(names,n) end;table.sort(names)
+    if #names==0 then self.cfgFeedback=tr("No saved profiles","Нет профилей");self:sync();return end
+    local index=table.find(names,self.app.configSelection) or 0
+    self.app.configSelection=names[index%#names+1];self.app.configName=self.app.configSelection;deleteConfirm=nil
+    self.cfgName.Text=self.app.configSelection;self:sync()
+   end)
+   local input=U.new("TextBox",{Name="ConfigName",Text="",PlaceholderText="Profile name",ClearTextOnFocus=false,Position=UDim2.fromOffset(8,70),Size=UDim2.new(1,-16,0,27),TextSize=12,TextXAlignment=Enum.TextXAlignment.Left,BackgroundColor3=bg,BackgroundTransparency=.25,TextColor3=Color3.new(1,1,1),BorderSizePixel=0,ZIndex=27},frame)
+   U.corner(input,7);U.new("UIPadding",{PaddingLeft=UDim.new(0,8)},input);self.cfgName=input
+   record.input=input
+   local function profile(op)
+    act(function()
+     local app=self.app;local selected=app.configSelection
+     if op=="delete" and selected and deleteConfirm~=selected then
+      deleteConfirm=selected;error(tr("Press Delete again to confirm","Нажми удалить ещё раз"),0)
+     end
+     deleteConfirm=nil
+     local name=input.Text:match("^%s*(.-)%s*$")
+     app.store:profile(op,selected,name)
+     input.Text=app.configSelection or ""
+    end)
+   end
+   for i,item in {{"Load","Загрузить","load"},{"Save new","Создать","create"},{"Update","Обновить","update"},{"Rename","Переименовать","rename"},{"Duplicate","Копировать","duplicate"},{"Delete","Удалить","delete"}} do
+    local col=(i-1)%2;local row=math.floor((i-1)/2)
+    local button=btn(record,item[1],item[2],103+row*31,function() profile(item[3]) end)
+    button.Position=UDim2.new(col*.5,if col==0 then 8 else 2,0,103+row*31)
+    button.Size=UDim2.new(.5,-10,0,27);button.TextXAlignment=Enum.TextXAlignment.Center
+    local padding=button:FindFirstChildOfClass("UIPadding");padding.PaddingLeft=UDim.new();padding.PaddingRight=UDim.new()
+   end
+   record.note=U.label(frame,"",10,UDim2.fromOffset(8,198),UDim2.new(1,-16,0,45))
+   record.note.ZIndex=26;record.note.TextWrapped=true;record.note.TextTruncate=Enum.TextTruncate.None
+  elseif id=="AutoLoad" then
+   record.expandedHeight=163
+   self.cfgAuto=btn(record,"AutoLoad: off","Автозагрузка: выкл.",39,function() act(function()
+    local a=self.app;local n=a.bank.configMeta.autoLoad
+    assert(n~="" or a.configSelection,"Select a profile first")
+    a.store:selectAutoLoad(if n~="" then "" else a.configSelection)
+   end) end)
+   btn(record,"Use selected","Выбранный профиль",70,function() act(function() assert(self.app.configSelection,"Select a profile first");self.app.store:selectAutoLoad(self.app.configSelection) end) end)
+   btn(record,"Disable","Отключить",101,function() act(function() self.app.store:selectAutoLoad("") end) end)
+   record.note=U.label(frame,"",10,UDim2.fromOffset(8,133),UDim2.new(1,-16,0,22));record.note.ZIndex=26
+  elseif id=="Storage" then
+   record.expandedHeight=203
+   btn(record,"Save now","Сохранить",39,function() act(function() self.app.store:save() end) end)
+   btn(record,"Reload","Перезагрузить",70,function() act(function() self.app.store:read(true) end) end)
+   btn(record,"Reset positions","Сброс позиций",101,function() act(function()
+    local b=S.copy(self.app.bank);b.configMeta.positions={};self.app:library(b);self.app.store:save()
+   end) end)
+   self.cfgJsonToggle=btn(record,"Backup / JSON","Резервная копия",132,function() jsonOpen=not jsonOpen;self:syncConfigOverlay() end)
+   record.note=U.label(frame,"",10,UDim2.fromOffset(8,164),UDim2.new(1,-16,0,33))
+   record.note.ZIndex=26;record.note.TextWrapped=true;record.note.TextTruncate=Enum.TextTruncate.None
+   local box=U.new("TextBox",{Name="ConfigJSON",Text="",PlaceholderText="JSON",MultiLine=true,ClearTextOnFocus=false,Position=UDim2.fromOffset(8,205),Size=UDim2.new(1,-16,0,80),TextSize=10,TextWrapped=true,TextXAlignment=Enum.TextXAlignment.Left,TextYAlignment=Enum.TextYAlignment.Top,BackgroundColor3=bg,BackgroundTransparency=.2,TextColor3=Color3.new(1,1,1),BorderSizePixel=0,ZIndex=27},frame)
+   U.corner(box,7);record.json=box
+   local export=btn(record,"Export","Экспорт",290,function() act(function()
+    box.Text=Http:JSONEncode({format="aether.bank/2",data=S.bank(self.app.bank)})
+    box:CaptureFocus();box.CursorPosition=#box.Text+1;box.SelectionStart=1
+   end) end)
+   local import=btn(record,"Import","Импорт",290,function() act(function()
+    assert(#box.Text<=2097152,"Import too large")
+    local v=Http:JSONDecode(box.Text)
+    assert(type(v)=="table" and v.format=="aether.bank/2" and type(v.data)=="table","Invalid bank format")
+    self.app:restore(S.bank(v.data));self.app:dirty();self.app.store:save()
+   end) end)
+   export.Size=UDim2.new(.5,-10,0,27);import.Size=UDim2.new(.5,-10,0,27);import.Position=UDim2.new(.5,2,0,290)
+   record.jsonActions={export,import}
+  end
+ end
+ local lastTheme=nil
+ function self:syncConfigOverlay()
+  local bank=self.app.bank
+  if not bank or not bank.configMeta then return end
+  local st=self.app.s
+  local theme=scalarKey({st.language,st.uiFontColor,st.uiPanelColor,st.uiButtonColor,st.uiHoverColor,st.uiStrokeColor,st.uiSpecularColor,st.uiGlassOpacity,st.uiReflection,st.rim,st.accent})
+  local themeChanged=theme~=lastTheme;lastTheme=theme
+  for _,d in defs do
+   local id=d[1];local r=records[id];local frame=r.frame
+   local show=id=="Root" or expanded
+   local opened=id=="Root" and expanded or id~="Root" and openBranch[id]==true
+   frame.Visible=show
+   r.port.Visible=expanded
+   local height=if id~="Root" and opened then (if id=="Storage" and jsonOpen then 325 else r.expandedHeight) else 32
+   if r.opened~=opened or r.height~=height then
+    r.opened=opened;r.height=height
+    if r.tween then r.tween:Cancel() end
+    local size=UDim2.fromOffset(d[4],r.height)
+    if st.reduce then frame.Size=size;r.arrow.Rotation=if opened then 0 else -90
+    else
+     r.tween=Tween:Create(frame,TweenInfo.new(.20,Enum.EasingStyle.Quart,Enum.EasingDirection.Out),{Size=size});r.tween:Play()
+     Tween:Create(r.arrow,TweenInfo.new(.20,Enum.EasingStyle.Quart,Enum.EasingDirection.Out),{Rotation=if opened then 0 else -90}):Play()
+    end
+   end
+   for _,a in r.actions do
+    a.button.Visible=opened
+    a.button.Text=tr(a.en,a.ru)
+    if themeChanged then a.button.BackgroundColor3=U.hex(st.uiButtonColor);a.button.TextColor3=U.hex(st.uiFontColor) end
+   end
+   if r.input then
+    r.input.Visible=opened;r.input.PlaceholderText=tr("Profile name","Имя профиля")
+   end
+   if r.note then r.note.Visible=opened end
+   if r.json then
+    r.json.Visible=opened and jsonOpen
+    for _,button in r.jsonActions do button.Visible=opened and jsonOpen end
+   end
+   if not self.drag then placeNode(frame,bank.configMeta.positions[id] or defaultPoint(id)) end
+   if themeChanged then
+    glassSurface(frame,st,if id=="Root" then "Modes" else "Page")
+    r.header.Text=tr(d[2],d[3]);r.header.TextColor3=U.hex(if id=="Root" then st.accent else st.uiFontColor)
+    r.port.BackgroundColor3=U.hex(st.accent)
+   end
+  end
+  if self.app.configSelection and not bank.profiles[self.app.configSelection] then self.app.configSelection=nil end
+  self.cfgProfile.Text=self.app.configSelection or tr("Select profile","Выбрать профиль")
+  records.Profiles.note.Text=self.cfgFeedback or tr("Choose or create a profile","Выбери или создай профиль")
+  records.AutoLoad.note.Text=if bank.configMeta.autoLoad=="" then tr("No startup profile","Нет профиля запуска") else bank.configMeta.autoLoad
+  records.Storage.note.Text=self.app.store.status
+  self.cfgAuto.Text=if bank.configMeta.autoLoad=="" then tr("AutoLoad: off","Автозагрузка: выкл.") else tr("AutoLoad: on","Автозагрузка: вкл.")
+  self.cfgAuto.BackgroundColor3=U.hex(if bank.configMeta.autoLoad=="" then st.uiButtonColor else st.uiHoverColor)
+  links()
+ end
+ function self:showConfigNodes() expanded=true;openBranch.Profiles=true;self:syncConfigOverlay() end
+ self.updateConfigLinks=links
+ scope:on(self.panel:GetPropertyChangedSignal("AbsoluteSize"),function() self:syncConfigOverlay() end)
+ self:syncConfigOverlay()
  local function inside(obj,pos)
   if not obj or not obj.Visible then return false end
   local a,b=obj.AbsolutePosition,obj.AbsoluteSize
@@ -1659,6 +1913,7 @@ function UI.new(app,gui,scope)
  end
  -- Only two consecutive, nearby background activations close the hub.
  local function isBackground(pos)
+  for _,frame in self.configNodes do if inside(frame,pos) then return false end end
   for _,obj in {self.header,self.modeBar,self.navGlass,self.nav,self.search,self.contentGlass,self.pageBox,self.searchResults,self.status,self.rootDrag,self.pageDrag,self.layoutMove,self.layoutResize,self.layoutDone,self.appearancePanel,self.stylePreview} do
    if inside(obj,pos) then return false end
   end
@@ -2316,6 +2571,7 @@ function UI.new(app,gui,scope)
   if i.UserInputType~=Enum.UserInputType.MouseWheel or self.drag or pan then return end
   local ctrl=Input:IsKeyDown(Enum.KeyCode.LeftControl) or Input:IsKeyDown(Enum.KeyCode.RightControl)
   local pos=Input:GetMouseLocation()
+  for _,frame in self.configNodes do if inside(frame,pos) then return end end
   if not ctrl then
    for _,obj in {self.pageBox,self.searchResults,self.search,self.header,self.modeBar,self.navGlass,self.contentGlass,self.rootDrag,self.pageDrag,self.appearancePanel,self.stylePreview} do if inside(obj,pos) then return end end
    for _,r in self.branchCards do if inside(r.frame,pos) then return end end
@@ -2405,7 +2661,7 @@ function UI:animateBackground(t)
  transition(self.pageBox,pageQ)
  -- Full-screen content stays anchored; no per-tab position animation.
  -- Links follow rendered geometry every frame, independently of background effects.
- self:updateWorkspaceLinks()
+ self:updateWorkspaceLinks();self.updateConfigLinks()
  if decorDue or self.navDirty then
  self.navDirty=false
  for name,b in self.buttons do
@@ -2803,6 +3059,7 @@ function UI:jumpTo(item)
 end
 local visualTabs={Halos=true,Wings=true,Ambient=true}
 function UI:open(tab,appearance)
+ if tab=="Profiles" then self:show(true);self:showConfigNodes();if self.tab and self.buttons[self.tab] then return end;tab="Dashboard" end
  if tab=="HUD" then tab="Clock" end
  self.appearanceSelection=if tab=="Interface" and S.appearanceById[appearance] then appearance else nil
  if tab=="Camera" then tab="Interaction" end
@@ -2850,7 +3107,7 @@ function UI:note(str,h) local f=self:row(h or 36,"Note");f.BackgroundTransparenc
 function UI:watch(fn) table.insert(self.syncs,fn);fn() end
 function UI:sync()
  if not self.panel.Parent then return end
- self:applyAFKTheme();self:applyQuickTheme()
+ self:applyAFKTheme();self:applyQuickTheme();self:syncConfigOverlay()
  local st=self.app.s
  if self.displayLanguage~=st.language then
   self.displayLanguage=st.language;self.themeDirty=true
@@ -3041,6 +3298,7 @@ function UI:colorPicker(k,alphaKey)
 end
 function UI:group(g,skip) for _,k in S.order do if S.defs[k].group==g and not(skip and skip[k]) then self:control(k) end end end
 return UI
+
 end
 -- END MODULE Controls
 
@@ -6187,78 +6445,6 @@ local function visualsHub(a,kind,ui)
  ui.page:on(prev.Activated,function() move(-1) end);ui.page:on(nextButton.Activated,function() move(1) end)
  ui:watch(drawCards);buildEditor();queueThumbnails()
 end
-local function configs(ui,a)
- local selected=a.configSelection
- local current=a.bank.profiles
- local status=ui:note("",38)
- ui:watch(function() status.Text=a.store.status end)
- ui:title("CONFIG MANAGER")
- ui:note("Save HUD, cosmetics, and Volleyball module switches and modes together in each profile.",46)
- local list=names(current)
- if #list==0 then ui:note("No configurations yet. Enter a name and save.",28)
- else ui:chips(list,function(n) a.configSelection=n;a.configName=n;a.confirmDelete=nil;ui:open("Profiles") end,2,function() return selected or "" end) end
- local input=ui:box("Config name",a.configName or selected or "My setup",32)
- ui.page:on(input:GetPropertyChangedSignal("Text"),function() a.configName=input.Text end)
- local function validName()
-  local n=input.Text:match("^%s*(.-)%s*$")
-  assert(#n>0 and #n<=48 and not n:match("^@") and not n:find("%c"),"Enter a valid config name")
-  return n
- end
- local function commit(bank,n,message)
-  a:library(bank);a.configSelection=n;a.configName=n or ""
-  a.store:save();ui:open("Profiles");ui:message(message.." · "..a.store.status)
- end
- ui:chips({"Save new","Load","Update selected"},function(op)
-  local draft=S.copy(a.bank)
-  if op=="Load" then
-   assert(selected and current[selected],"Select a saved config")
-   a:replace(S.copy(current[selected]));a.store:save();ui:message("Loaded "..selected)
-  elseif op=="Update selected" then
-   assert(selected and current[selected],"Select a saved config")
-   draft.profiles[selected]=S.settings(a.s);commit(draft,selected,"Updated "..selected)
-  else
-   local n=validName();assert(not current[n],"Name exists; use Update selected")
-   draft.profiles[n]=S.settings(a.s);commit(draft,n,"Saved "..n)
-  end
- end,3)
- ui:chips({"Rename","Duplicate","Delete"},function(op)
-  assert(selected and current[selected],"Select a saved config")
-  local draft=S.copy(a.bank)
-  if op=="Delete" then
-   if a.confirmDelete~=selected then a.confirmDelete=selected;ui:message("Click Delete again to remove "..selected);return end
-   a.confirmDelete=nil;draft.profiles[selected]=nil;commit(draft,nil,"Deleted "..selected)
-  else
-   local n=validName();assert(not current[n],"Name already exists")
-   draft.profiles[n]=S.copy(current[selected]);if op=="Rename" then draft.profiles[selected]=nil end
-   commit(draft,n,"Saved "..n)
-  end
- end,3)
- ui:title("STORAGE")
- ui:note(if a.store.device then "Device storage: two alternating, validated JSON slots. Auto-save and restore on restart. Module preferences included." elseif a.store.remote then "Server storage available. Durable saving depends on the game's DataStore configuration." else "No device file API. Session only; use JSON backup to keep configs after exit.",62)
- ui:chips({"Save now","Reload bank"},function(op) if op=="Save now" then a.store:save() else a.store:read(true) end;ui:message(a.store.status);if not ui.page.dead then ui:sync() end end,2)
- ui:chips({if a.showConfigJSON then "Hide JSON tools" else "Advanced / JSON backup"},function() a.showConfigJSON=not a.showConfigJSON;ui:open("Profiles") end,1)
- if a.showConfigJSON then
-  local transfer=ui:box("JSON backup",a.transfer or "",100)
-  ui.page:on(transfer.FocusLost,function() a.transfer=transfer.Text end)
-  ui:chips({"Export bank","Import bank"},function(op)
-   if op=="Export bank" then
-    a.transfer=Http:JSONEncode({format="aether.bank/1",data=a.bank});transfer.Text=a.transfer;transfer:CaptureFocus();transfer.CursorPosition=#transfer.Text+1;transfer.SelectionStart=1
-   else
-    assert(#transfer.Text<=110100,"Import too large")
-    local v=Http:JSONDecode(transfer.Text)
-    assert(type(v)=="table" and (v.format=="aether.bank/1" or v.format=="aether.device/1") and type(v.data)=="table","Invalid bank format")
-    local bank=S.bank(v.data)
-    local changed=0
-    for k,value in bank.settings do
-     if type(value)~="table" and a.s[k]~=value then changed+=1 end
-    end
-    a:restore(bank);a:dirty()
-    local saved=a.store:save()
-    ui:message("Bank imported · "..tostring(changed).." scalar settings changed · "..(saved and "save accepted" or "save failed").." · "..a.store.status)
-   end
-  end,2)
- end
-end
 local function airControls(ui,a)
   ui:title("AIR REDIRECTION")
   ui:control("airControl");ui:control("airControlStrength");ui:control("airControlSpeed");ui:control("airTiltAngle");ui:control("bunnyHop")
@@ -6341,7 +6527,7 @@ function E.render(a,tab,ui)
  if tab=="Dashboard" then
   preview(ui,a);ui:title("AETHER / OVERVIEW")
   ui:note("Choose a branch on the left. Visual collections, interface settings and profiles are organized separately.",50)
-  ui:chips({"Interface","Profiles","Halos","Wings"},function(n) ui:open(n) end,2)
+  ui:chips({"Interface","Halos","Wings"},function(n) ui:open(n) end,2)
  elseif tab=="Interface" then
   local selected=ui.appearanceSelection
   local d=selected and S.appearanceById[selected]
@@ -6704,7 +6890,6 @@ function E.render(a,tab,ui)
   end
   airControls(ui,a)
  elseif tab=="Fonts" then local text=ui:note(a.s.sample,62);text:SetAttribute("AETHERKeepFontColor",true);text.TextXAlignment=Enum.TextXAlignment.Center;local gradient=U.gradient(text,Color3.new(),Color3.new(),10);local glow=U.stroke(text,U.hex(a.s.fontB),.8);glow.ApplyStrokeMode=Enum.ApplyStrokeMode.Contextual;ui:watch(function() local s=a.s;text.Text=s.sample;text.FontFace=U.font(s);text.TextSize=s.fontSize*.23;text.TextColor3=if s.fontGradient then Color3.new(1,1,1) else U.hex(s.fontA);text.TextStrokeTransparency=1-s.fontOutline/100;gradient.Enabled=s.fontGradient;gradient.Color=ColorSequence.new(U.hex(s.fontA),U.hex(s.fontB));glow.Color=U.hex(s.fontB);glow.Transparency=1-s.fontGlow*.008;glow.Thickness=1+s.fontGlow*.023 end);local query=ui:box("Search native typefaces",a.fontQuery or "",32,function(q) if q~=(a.fontQuery or "") then a.fontQuery=q;ui:open("Fonts") end end);local fonts={};for _,n in S.fonts do if n:lower():find((a.fontQuery or ""):lower(),1,true) then table.insert(fonts,n) end end;ui:chips(fonts,function(n) a:patch({font=n,fontAsset=""}) end,3,function() return a.s.font end);ui:group(tab,{font=true});preset(ui,a,tab)
- elseif tab=="Profiles" then configs(ui,a)
  elseif tab=="Diagnostics" then local info=ui:note("",54);local log=ui:box("Session events","",165);log.TextEditable=false;local function refresh() info.Text=string.format("%s  ·  HP %s / %s  ·  %d tracked\n%s",a.mode,tostring(a.frame.hp),tostring(a.frame.max),#a.frame.targets,a.store.status);log.Text=table.concat(a.logs,"\n") end;ui:chips({"Refresh","Clear log","Reset settings"},function(n) if n=="Clear log" then table.clear(a.logs) elseif n=="Reset settings" then a:replace(S.defaults()) end;refresh() end,3);refresh();ui:title("SESSION");ui:note("Unload stops AETHER, removes its HUD and effects, and releases its camera and mouse controls. Export a bank first to retain local-only settings.",52);-- Allocate one confirmation row, once per Diagnostics page. Never append rows from clicks.
   local page=ui.page
   local row=ui:row(40,"UnloadConfirmation")
@@ -6761,6 +6946,7 @@ function E.render(a,tab,ui)
  end
 end
 return E
+
 end
 -- END MODULE Pages
 
@@ -7169,7 +7355,7 @@ for _,name in S.vbMultiplierNames do
 end
 -- Interface settings use the existing validated, persistent profile schema.
 for _,name in {"Main","Visuals","Utility","Interface"} do toggle("Interface","branch"..name,"Expand "..name,name=="Visuals") end
-choice("Interface","lastPage","Last page","Halos",{"Dashboard","Profiles","Diagnostics","Character","Wings","Halos","Ambient","Indicators","Cursor","Interaction","Volleyball","HUD","Interface","Clock","FPS","Top Panel","Input Display","Reticle","Keybinds","Quick Menu","Practice Display","Fonts"})
+choice("Interface","lastPage","Last page","Halos",{"Dashboard","Diagnostics","Character","Wings","Halos","Ambient","Indicators","Cursor","Interaction","Volleyball","HUD","Interface","Clock","FPS","Top Panel","Input Display","Reticle","Keybinds","Quick Menu","Practice Display","Fonts"})
 color("Interface","uiPanelColor","Panel tint","211B36")
 color("Interface","uiButtonColor","Button tint","382B50")
 color("Interface","uiHoverColor","Selected button tint","7154A6")
@@ -7305,6 +7491,7 @@ function S.value(k,v)
  if (k=="neon" or k=="aura" or k=="trail" or k=="visualBloom" or k=="dock") and type(v)=="boolean" then return false end
  if k=="topCapsule" and type(v)=="boolean" then return true end
  if k=="lastPage" and v=="HUD" then return "Clock" end
+ if k=="lastPage" and v=="Profiles" then return "Dashboard" end
  if k=="cameraMode" and v=="First Person" then return "Follow" end
  local d=S.defs[k];if not d then error("Unknown setting: "..tostring(k),0) end
  local a=d.kind
@@ -7401,7 +7588,7 @@ function S.settings(v,group)
 end
 function S.capture(settings,group) local r={};for k,d in S.defs do if d.group==group then r[k]=S.copy(settings[k]) end end;return r end
 function S.asset(v) assert(type(v)=="table" and v.version==1 and name(v.name) and table.find(S.kinds,v.kind),"Invalid AETHER asset");return {version=1,name=v.name,kind=v.kind,data=S.settings(v.data,v.kind)} end
-function S.blank() return {version=1,settings=S.defaults(),profiles={},assets={},keybinds={}} end
+function S.blank() return {version=1,settings=S.defaults(),profiles={},assets={},keybinds={},profileBinds={},configMeta={autoLoad="",positions={}}} end
 -- Temporarily disable persistence of custom animation preferences.
 local transientMotion={walkAnimation=true,walkStyle=true,walkIntensity=true,motionPlayback=true,motionStudioConfig=true}
 local function resetSavedMotion(settings,partial)
@@ -7409,16 +7596,50 @@ local function resetSavedMotion(settings,partial)
   if partial then settings[key]=nil else settings[key]=S.copy(S.defs[key].default) end
  end
 end
-function S.bank(v)
- assert(type(v)=="table" and v.version==1,"Unsupported bank version");local r=S.blank();r.settings=S.settings(v.settings)
- local n=0;assert(type(v.profiles)=="table" and type(v.assets)=="table","Invalid library");for k,x in v.profiles do n+=1;assert(n<=10 and name(k),"Invalid profile name/count");r.profiles[k]=S.settings(x) end
- n=0;for k,x in v.assets do n+=1;assert(n<=40 and name(k),"Invalid asset name/count");r.assets[k]=S.asset(x);assert(k==r.assets[k].name,"Asset name mismatch") end
- if type(v.keybinds)=="table" then
-  local seen,count={},0
-  for id,key in v.keybinds do
+local function cleanBinds(v)
+ local r,seen,count={},{},0
+ if type(v)=="table" then
+  for id,key in v do
    if count>=100 then break end
    if type(id)=="string" and #id<=160 and not id:find("%c") and type(key)=="string" and table.find(S.lockKeys,key) and key~="Escape" and key~="Backspace" and key~="Delete" and not seen[key] then
-    r.keybinds[id]=key;seen[key]=true;count+=1
+    r[id]=key;seen[key]=true;count+=1
+   end
+  end
+ end
+ return r
+end
+function S.bank(v)
+ assert(type(v)=="table" and v.version==1,"Unsupported bank version")
+ local r=S.blank()
+ if type(v.settings)=="table" then r.settings=S.settings(v.settings) end
+ local n=0
+ if type(v.profiles)=="table" then
+  for k,x in v.profiles do
+   if n>=40 then break end
+   if name(k) and type(x)=="table" then
+    r.profiles[k]=S.settings(x);n+=1
+    if type(v.profileBinds)=="table" and type(v.profileBinds[k])=="table" then r.profileBinds[k]=cleanBinds(v.profileBinds[k]) end
+   end
+  end
+ end
+ n=0
+ if type(v.assets)=="table" then
+  for k,x in v.assets do
+   if n>=40 then break end
+   local ok,asset=pcall(S.asset,x)
+   if ok and k==asset.name then r.assets[k]=asset;n+=1 end
+  end
+ end
+ r.keybinds=cleanBinds(v.keybinds)
+ local m=v.configMeta
+ if type(m)=="table" then
+  if type(m.autoLoad)=="string" and r.profiles[m.autoLoad] then r.configMeta.autoLoad=m.autoLoad end
+  if type(m.positions)=="table" then
+   for _,id in {"Root","Profiles","AutoLoad","Storage"} do
+    local p=m.positions[id]
+    if type(p)=="table" and type(p.x)=="number" and type(p.y)=="number" and p.x==p.x and p.y==p.y then
+     r.configMeta.positions[id]={x=math.clamp(p.x,0,1),y=math.clamp(p.y,0,1)}
+    end
    end
   end
  end
@@ -7427,6 +7648,7 @@ function S.bank(v)
  for _,asset in r.assets do resetSavedMotion(asset.data,true) end
  return r
 end
+
 for _,row in {
  {"Amethyst Void","15102C","573B93","C1A5F9",58,72,20,70,-5,20,-15,35,10,22},
  {"Glass Dawn","778ECA","E0AFE0","FFE7CA",18,42,63,115,6,-8,12,16,35,15},
@@ -7493,6 +7715,7 @@ for _,v in S.defs.wingStyle.min do S.presets.Wings[v]={wings=true,wingStyle=v} e
 for _,v in S.defs.haloStyle.min do S.presets.Halos[v]={halo=true,haloStyle=v} end
 for _,v in S.skies do S.presets.Ambient[v[1]]=S.sky(v) end
 return S
+
 end
 -- END MODULE Schema
 
@@ -7823,65 +8046,159 @@ local function deviceAdapter()
  if type(readfile)~="function" or type(writefile)~="function" then return nil end
  return {read=readfile,write=writefile}
 end
-local function decodeSlot(raw)
- assert(type(raw)=="string" and #raw<=115000,"Invalid slot size")
+-- V2 records: independent alternating slots, read-back validation, and a manifest.
+local function recordId(prefix,name)
+ return prefix..(name:gsub(".",function(c) return string.format("%02x",string.byte(c)) end))
+end
+local function decodeRecord(raw,id)
+ assert(type(raw)=="string" and #raw<=2097152,"Invalid record size")
  local obj=Http:JSONDecode(raw)
- assert(obj.format=="aether.device/1" and type(obj.seq)=="number" and obj.seq>=1 and obj.seq<=1e12 and obj.seq%1==0,"Invalid slot")
- return S.bank(obj.data),obj.seq
+ assert(type(obj)=="table" and obj.format=="aether.record/2" and obj.id==id and type(obj.seq)=="number" and obj.seq>=1 and obj.seq<=1e12 and obj.seq%1==0 and type(obj.data)=="table","Invalid record")
+ return obj
+end
+function Store:recordPath(id,suffix)
+ return self.devicePrefix.."_v2_"..id.."_"..suffix..".json"
+end
+function Store:readRecord(id)
+ local best=nil
+ for _,suffix in {"a","b"} do
+  local ok,r=pcall(function() return decodeRecord(self.device.read(self:recordPath(id,suffix)),id) end)
+  if ok and (not best or r.seq>best.seq) then best=r end
+ end
+ if best then self.records[id]=best end
+ return best and best.data or nil
+end
+local function equal(a,b)
+ if type(a)~=type(b) then return false end
+ if type(a)~="table" then return a==b end
+ for k,v in a do if not equal(v,b[k]) then return false end end
+ for k in b do if a[k]==nil then return false end end
+ return true
+end
+function Store:writeRecord(id,data)
+ local old=self.records[id]
+ if not old then self:readRecord(id);old=self.records[id] end
+ if old and equal(old.data,data) then return end
+ local seq=if old then old.seq+1 else 1
+ local raw=Http:JSONEncode({format="aether.record/2",id=id,seq=seq,data=data})
+ assert(#raw<=2097152,"Record exceeds size limit: "..id)
+ local path=self:recordPath(id,if seq%2==1 then "a" else "b")
+ self.device.write(path,raw)
+ local check=self.device.read(path)
+ assert(check==raw,"Read-back failed: "..id)
+ local verified=decodeRecord(check,id)
+ self.records[id]=verified
 end
 function Store:readDevice()
- local best,seq=nil,0
- for _,suffix in {"a","b"} do
-  local ok,bank,n=pcall(function()
-   return decodeSlot(self.device.read(self.devicePrefix.."_"..suffix..".json"))
-  end)
-  if ok and n>seq then best=bank;seq=n end
+ self.records={}
+ local manifest=self:readRecord("manifest")
+ local settings=self:readRecord("settings")
+ if not manifest and not settings then return nil end
+ local b=S.blank()
+ if settings then b.settings=settings.settings or {};b.keybinds=settings.keybinds or {} end
+ local assets=self:readRecord("assets")
+ if assets then b.assets=assets end
+ if manifest then
+  b.configMeta=manifest.meta
+  if type(manifest.names)=="table" then
+   for i,n in manifest.names do
+    if type(i)=="number" and i<=40 and type(n)=="string" and #n<=48 then
+     local p=self:readRecord(recordId("p_",n))
+     if p and type(p.settings)=="table" then b.profiles[n]=p.settings;b.profileBinds[n]=p.keybinds end
+    end
+   end
+  end
  end
- if not best then return nil end
- self.deviceSequence=seq
- return best
+ return S.bank(b)
 end
 function Store:saveDevice()
- self.lastWrite=os.clock()
+ if self.saving then return false end
+ self.saving=true;self.lastWrite=os.clock()
  local serial=self.serial
  local ok,err=pcall(function()
-  local bank=S.bank(self.app.bank)
-  local seq=self.deviceSequence+1
-  local raw=Http:JSONEncode({format="aether.device/1",seq=seq,data=bank})
-  assert(#raw<=115000,"Bank exceeds device limit; export or remove assets")
-  local suffix=if seq%2==1 then "a" else "b"
-  local path=self.devicePrefix.."_"..suffix..".json"
-  self.device.write(path,raw)
-  local verified=self.device.read(path)
-  assert(verified==raw,"Device write verification failed")
-  local _,actual=decodeSlot(verified)
-  assert(actual==seq,"Device sequence mismatch")
-  self.deviceSequence=seq
+  local b=S.bank(self.app.bank)
+  self:writeRecord("settings",{settings=b.settings,keybinds=b.keybinds})
+  self:writeRecord("assets",b.assets)
+  local names={}
+  for n,p in b.profiles do
+   self:writeRecord(recordId("p_",n),{settings=p,keybinds=b.profileBinds[n] or b.keybinds})
+   table.insert(names,n)
+  end
+  table.sort(names)
+  self:writeRecord("manifest",{names=names,meta=b.configMeta})
  end)
- if not ok then self.status="Device save failed · "..tostring(err);self.dirty=true;self:cacheBank();return false end
+ self.saving=false
+ if not ok then self.status="Config V2 save failed · "..tostring(err);self.dirty=true;self.retryAt=os.clock()+math.min(30,2^(self.failures or 0));self.failures=(self.failures or 0)+1;return false end
+ self.failures=0;self.retryAt=nil
  if self.serial==serial then self.dirty=false;self.dirtySince=nil end
- self:cacheBank()
- self.status="Saved on device · verified #"..tostring(self.deviceSequence)
+ self.status="Config V2 · saved and verified"
  return true
+end
+function Store:applyBank(bank)
+ local selected=bank.configMeta and bank.configMeta.autoLoad
+ if selected and selected~="" and bank.profiles[selected] then
+  bank.settings=S.copy(bank.profiles[selected])
+  if bank.profileBinds[selected] then bank.keybinds=S.copy(bank.profileBinds[selected]) end
+  self.app.configSelection=selected;self.app.configName=selected
+ end
+ self.app:restore(bank)
+end
+function Store:selectAutoLoad(name)
+ local b=S.copy(self.app.bank)
+ assert(name=="" or b.profiles[name],"Select a saved profile")
+ b.configMeta.autoLoad=name
+ self.app:library(b)
+ return self:save()
+end
+function Store:profile(op,n,newName)
+ local a=self.app;local b=S.copy(a.bank)
+ if op=="create" or op=="rename" or op=="duplicate" then
+  assert(type(newName)=="string" and #newName>0 and #newName<=48 and not newName:find("%c") and not newName:match("^@") and newName:match("%S"),"Invalid profile name")
+  assert(not b.profiles[newName],"Profile already exists")
+ end
+ if op~="create" then assert(n and b.profiles[n],"Select a saved profile") end
+ if op=="load" then
+  if b.profileBinds[n] then b.keybinds=S.copy(b.profileBinds[n]) end
+  b.settings=S.copy(b.profiles[n]);a:restore(b);a:dirty()
+ elseif op=="update" or op=="create" then
+  local target=if op=="create" then newName else n
+  if op=="create" then local count=0;for _ in b.profiles do count+=1 end;assert(count<40,"Profile limit reached") end
+  b.profiles[target]=S.copy(a.s);b.profileBinds[target]=S.copy(b.keybinds);a:library(b);n=target
+ elseif op=="rename" or op=="duplicate" then
+  if op=="duplicate" then local count=0;for _ in b.profiles do count+=1 end;assert(count<40,"Profile limit reached") end
+  b.profiles[newName]=S.copy(b.profiles[n]);b.profileBinds[newName]=S.copy(b.profileBinds[n] or b.keybinds)
+  if op=="rename" then
+   b.profiles[n]=nil;b.profileBinds[n]=nil
+   if b.configMeta.autoLoad==n then b.configMeta.autoLoad=newName end
+  end
+  a:library(b);n=newName
+ elseif op=="delete" then
+  b.profiles[n]=nil;b.profileBinds[n]=nil
+  if b.configMeta.autoLoad==n then b.configMeta.autoLoad="" end
+  a:library(b);n=nil
+ else error("Unknown profile operation") end
+ a.configSelection=n;a.configName=n or ""
+ return self:save()
 end
 function Store.new(app,scope)
  local self=setmetatable({app=app,revision=0,serial=0,dirty=false,id=0,lastEdit=0,lastWrite=-100,status="Local session · JSON available",ready=false},Store)
  local player=game:GetService("Players").LocalPlayer
- self.device=deviceAdapter();self.deviceSequence=0;self.devicePrefix="AETHER_config_"..tostring(player.UserId)
+ self.device=deviceAdapter();self.records={};self.devicePrefix="AETHER_config_"..tostring(player.UserId)
  local pg=player:WaitForChild("PlayerGui")
  local cache=pg:FindFirstChild("AETHER_SessionBank")
  if not cache then cache=Instance.new("StringValue");cache.Name="AETHER_SessionBank";cache.Parent=pg end
  self.cache=cache
- if cache:IsA("StringValue") and cache.Value~="" then
-  local ok,bank=pcall(function() return S.bank(Http:JSONDecode(cache.Value)) end)
-  if ok then app:restore(bank);self.status="Local session restored" end
- end
  if self.device then
   local bank=self:readDevice()
-  if bank then app:restore(bank);self:cacheBank();self.status="Restored from device · #"..tostring(self.deviceSequence)
-  else self.status="Device storage available · no valid saved bank" end
+  if bank then
+   self:applyBank(bank);self.status="Config V2 · restored"
+  else self.status="Config V2 · new local settings" end
   self.ready=true
   return self
+ end
+ if cache:IsA("StringValue") and cache.Value~="" then
+  local ok,bank=pcall(function() return S.bank(Http:JSONDecode(cache.Value)) end)
+  if ok then self:applyBank(bank);self.status="Local session restored" end
  end
  local function attach(r)
   if self.remote or r.Name~="AetherFullStoreV1" or not r:IsA("RemoteEvent") then return end;self.remote=r
@@ -7889,7 +8206,7 @@ function Store.new(app,scope)
    local p=self.pending;if not p or id~=p.id then return end;self.pending=nil;self.status=msg
    if not ok then if msg=="Revision conflict · reload or export" or p.op=="read" then self.ready=false end;app:log("Store",msg);return end
    self.revision=rev;if p.op=="read" then local good,bank=pcall(function() return S.bank(Http:JSONDecode(body)) end);if not good then self.status="Unreadable bank · local edits retained";return end
-    if p.serial==self.serial and (p.force or not self.dirty) then app:restore(bank);self.dirty=false;self:cacheBank() end;self.ready=true
+    if p.serial==self.serial and (p.force or not self.dirty) then self:applyBank(bank);self.dirty=false;self:cacheBank() end;self.ready=true
    elseif self.serial==p.serial then self.dirty=false end;app:log("Store",msg)
   end);self:read(false)
  end
@@ -7913,13 +8230,13 @@ function Store:read(force)
  if self.device then
   local bank=self:readDevice()
   if not bank then self.status="No valid device bank · current settings retained";return false end
-  self.app:restore(bank);self.dirty=false;self.dirtySince=nil;self:cacheBank()
-  self.status="Restored from device · #"..tostring(self.deviceSequence);return true
+  self:applyBank(bank);self.dirty=false;self.dirtySince=nil
+  self.status="Config V2 · restored";return true
  end
  if self.remote then return self:request("read",nil,force) end
  if force and self.cache and self.cache:IsA("StringValue") and self.cache.Value~="" then
   local ok,bank=pcall(function() return S.bank(Http:JSONDecode(self.cache.Value)) end)
-  if ok then self.app:restore(bank);self.status="Session bank restored";return true end
+  if ok then self:applyBank(bank);self.status="Session bank restored";return true end
  end
  self.status="No saved session bank";return false
 end
@@ -7930,13 +8247,14 @@ function Store:save()
 end
 function Store:tick(now)
  if self.device then
-  if self.dirty and now-self.lastWrite>=.5 and (now-self.lastEdit>=.35 or (self.dirtySince and now-self.dirtySince>=2)) then self:saveDevice() end
+  if self.dirty and not self.saving and now>=(self.retryAt or 0) and now-self.lastWrite>=.25 and (now-self.lastEdit>=.2 or (self.dirtySince and now-self.dirtySince>=1)) then self:saveDevice() end
   return
  end
  if self.pending and now-self.pending.start>18 then self.pending=nil;self.ready=false;self.status="Store timeout · reload or export" end
  if self.dirty and self.ready and not self.pending and now-self.lastEdit>2 and now-self.lastWrite>12 then self:save() end
 end
 return Store
+
 end
 -- END MODULE Storage
 
@@ -10369,8 +10687,10 @@ function app:restore(bank)
     end
 end
 function app:library(bank)
+    local live=self.s
     self.bank = S.bank(bank)
-    self.s = self.bank.settings
+    self.bank.settings=live
+    self.s=live
     self:dirty()
 end
 -- Runtime Volleyball objects are session-local; private module preferences are saved separately.

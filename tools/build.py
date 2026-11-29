@@ -52,7 +52,24 @@ local function __aether_require(name)
 end
 """
 
+def check_config_v2() -> None:
+    storage = (MODULES / "Storage.luau").read_text(encoding="utf-8")
+    controls = (MODULES / "Controls.luau").read_text(encoding="utf-8")
+    schema = (MODULES / "Schema.luau").read_text(encoding="utf-8")
+    pages = (MODULES / "Pages.luau").read_text(encoding="utf-8")
+    if not all(marker in storage for marker in (
+        'aether.record/2', 'function Store:readRecord(', 'function Store:selectAutoLoad(',
+    )):
+        raise RuntimeError("Config V2 storage is required")
+    if 'aether.bank/2' not in controls or 'profileBinds' not in schema or 'configMeta' not in schema:
+        raise RuntimeError("Config V2 interface and schema are required")
+    if re.search(r'aether\.(?:device|bank)/1', storage + controls + pages):
+        raise RuntimeError("Legacy config file format must not be restored")
+    if 'local function configs(ui,a)' in pages:
+        raise RuntimeError("Legacy Profiles page must not be restored")
+
 def build() -> str:
+    check_config_v2()
     paths = sorted(MODULES.glob("*.luau"))
     if not paths:
         raise RuntimeError("No Luau modules found")

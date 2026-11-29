@@ -130,8 +130,10 @@ function app:restore(bank)
     end
 end
 function app:library(bank)
+    local live=self.s
     self.bank = S.bank(bank)
-    self.s = self.bank.settings
+    self.bank.settings=live
+    self.s=live
     self:dirty()
 end
 -- Runtime Volleyball objects are session-local; private module preferences are saved separately.

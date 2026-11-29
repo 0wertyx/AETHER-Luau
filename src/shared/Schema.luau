@@ -87,7 +87,7 @@ for _,name in S.vbMultiplierNames do
 end
 -- Interface settings use the existing validated, persistent profile schema.
 for _,name in {"Main","Visuals","Utility","Interface"} do toggle("Interface","branch"..name,"Expand "..name,name=="Visuals") end
-choice("Interface","lastPage","Last page","Halos",{"Dashboard","Profiles","Diagnostics","Character","Wings","Halos","Ambient","Indicators","Cursor","Interaction","Volleyball","HUD","Interface","Clock","FPS","Top Panel","Input Display","Reticle","Keybinds","Quick Menu","Practice Display","Fonts"})
+choice("Interface","lastPage","Last page","Halos",{"Dashboard","Diagnostics","Character","Wings","Halos","Ambient","Indicators","Cursor","Interaction","Volleyball","HUD","Interface","Clock","FPS","Top Panel","Input Display","Reticle","Keybinds","Quick Menu","Practice Display","Fonts"})
 color("Interface","uiPanelColor","Panel tint","211B36")
 color("Interface","uiButtonColor","Button tint","382B50")
 color("Interface","uiHoverColor","Selected button tint","7154A6")
@@ -223,6 +223,7 @@ function S.value(k,v)
  if (k=="neon" or k=="aura" or k=="trail" or k=="visualBloom" or k=="dock") and type(v)=="boolean" then return false end
  if k=="topCapsule" and type(v)=="boolean" then return true end
  if k=="lastPage" and v=="HUD" then return "Clock" end
+ if k=="lastPage" and v=="Profiles" then return "Dashboard" end
  if k=="cameraMode" and v=="First Person" then return "Follow" end
  local d=S.defs[k];if not d then error("Unknown setting: "..tostring(k),0) end
  local a=d.kind
@@ -319,7 +320,7 @@ function S.settings(v,group)
 end
 function S.capture(settings,group) local r={};for k,d in S.defs do if d.group==group then r[k]=S.copy(settings[k]) end end;return r end
 function S.asset(v) assert(type(v)=="table" and v.version==1 and name(v.name) and table.find(S.kinds,v.kind),"Invalid AETHER asset");return {version=1,name=v.name,kind=v.kind,data=S.settings(v.data,v.kind)} end
-function S.blank() return {version=1,settings=S.defaults(),profiles={},assets={},keybinds={}} end
+function S.blank() return {version=1,settings=S.defaults(),profiles={},assets={},keybinds={},profileBinds={},configMeta={autoLoad="",positions={}}} end
 -- Temporarily disable persistence of custom animation preferences.
 local transientMotion={walkAnimation=true,walkStyle=true,walkIntensity=true,motionPlayback=true,motionStudioConfig=true}
 local function resetSavedMotion(settings,partial)
@@ -327,16 +328,50 @@ local function resetSavedMotion(settings,partial)
   if partial then settings[key]=nil else settings[key]=S.copy(S.defs[key].default) end
  end
 end
-function S.bank(v)
- assert(type(v)=="table" and v.version==1,"Unsupported bank version");local r=S.blank();r.settings=S.settings(v.settings)
- local n=0;assert(type(v.profiles)=="table" and type(v.assets)=="table","Invalid library");for k,x in v.profiles do n+=1;assert(n<=10 and name(k),"Invalid profile name/count");r.profiles[k]=S.settings(x) end
- n=0;for k,x in v.assets do n+=1;assert(n<=40 and name(k),"Invalid asset name/count");r.assets[k]=S.asset(x);assert(k==r.assets[k].name,"Asset name mismatch") end
- if type(v.keybinds)=="table" then
-  local seen,count={},0
-  for id,key in v.keybinds do
+local function cleanBinds(v)
+ local r,seen,count={},{},0
+ if type(v)=="table" then
+  for id,key in v do
    if count>=100 then break end
    if type(id)=="string" and #id<=160 and not id:find("%c") and type(key)=="string" and table.find(S.lockKeys,key) and key~="Escape" and key~="Backspace" and key~="Delete" and not seen[key] then
-    r.keybinds[id]=key;seen[key]=true;count+=1
+    r[id]=key;seen[key]=true;count+=1
+   end
+  end
+ end
+ return r
+end
+function S.bank(v)
+ assert(type(v)=="table" and v.version==1,"Unsupported bank version")
+ local r=S.blank()
+ if type(v.settings)=="table" then r.settings=S.settings(v.settings) end
+ local n=0
+ if type(v.profiles)=="table" then
+  for k,x in v.profiles do
+   if n>=40 then break end
+   if name(k) and type(x)=="table" then
+    r.profiles[k]=S.settings(x);n+=1
+    if type(v.profileBinds)=="table" and type(v.profileBinds[k])=="table" then r.profileBinds[k]=cleanBinds(v.profileBinds[k]) end
+   end
+  end
+ end
+ n=0
+ if type(v.assets)=="table" then
+  for k,x in v.assets do
+   if n>=40 then break end
+   local ok,asset=pcall(S.asset,x)
+   if ok and k==asset.name then r.assets[k]=asset;n+=1 end
+  end
+ end
+ r.keybinds=cleanBinds(v.keybinds)
+ local m=v.configMeta
+ if type(m)=="table" then
+  if type(m.autoLoad)=="string" and r.profiles[m.autoLoad] then r.configMeta.autoLoad=m.autoLoad end
+  if type(m.positions)=="table" then
+   for _,id in {"Root","Profiles","AutoLoad","Storage"} do
+    local p=m.positions[id]
+    if type(p)=="table" and type(p.x)=="number" and type(p.y)=="number" and p.x==p.x and p.y==p.y then
+     r.configMeta.positions[id]={x=math.clamp(p.x,0,1),y=math.clamp(p.y,0,1)}
+    end
    end
   end
  end
@@ -345,6 +380,7 @@ function S.bank(v)
  for _,asset in r.assets do resetSavedMotion(asset.data,true) end
  return r
 end
+
 for _,row in {
  {"Amethyst Void","15102C","573B93","C1A5F9",58,72,20,70,-5,20,-15,35,10,22},
  {"Glass Dawn","778ECA","E0AFE0","FFE7CA",18,42,63,115,6,-8,12,16,35,15},
