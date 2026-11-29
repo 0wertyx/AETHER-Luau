@@ -598,7 +598,7 @@ local function effectThumbnail(ui,card,a,item,kind)
   clone.Parent=wm;rig=clone
   local good=pcall(function() fx:step(rig,settings,os.clock()) end)
   if not good then label.Text="Effect unavailable";return end
-  label.Visible=false;fitEffect()
+  label.Text=fx.meshStatus or "";label.Visible=fx.meshStatus~=nil;fitEffect()
  end
  page:add(function() fx:clear() end)
  page:on(vp:GetPropertyChangedSignal("AbsoluteSize"),fit)
@@ -629,7 +629,9 @@ local function effectThumbnail(ui,card,a,item,kind)
   if changed then snapshot=a.s;settings=cosmeticSettings(snapshot,item,kind) end
   local ok=pcall(function() fx:step(rig,settings,os.clock()) end)
   if not ok then label.Text="Effect unavailable";label.Visible=true;return end
-  if label.Visible then label.Visible=false;changed=true end
+  local waiting=fx.meshStatus~=nil
+  if label.Visible~=waiting then changed=true end
+  label.Text=fx.meshStatus or "";label.Visible=waiting
   if changed then fitEffect() end
  end)
 end

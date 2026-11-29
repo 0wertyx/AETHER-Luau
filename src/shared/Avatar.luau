@@ -1,5 +1,6 @@
 local U=require(script.Parent.Util)
 local S=require(script.Parent.Schema)
+local Meshes=require(script.Parent.CosmeticMeshes)
 local A={};A.__index=A
 
 -- Cosmetic, anchored geometry. The character's own joints, collision and animations
@@ -139,6 +140,7 @@ end
 function A:clear()
  if self.scope then self.scope:clear();self.scope=nil end
  self.root=nil;self.highlight=nil;self.emitter=nil;self.trail=nil;self.light=nil;self.neonEnergy=0;self.neonHP=nil
+ self.meshWing=nil;self.meshHalo=nil;self.meshWingTemplate=nil;self.meshHaloTemplate=nil;self.meshStatus=nil
  self.key="";self.char=nil;self.lastAt=nil;self.walk=0;self.phase=0;self.glowKey=nil;self.bindSettings=nil;self.bindBody=nil;self.bindHead=nil;self.settings=nil
  table.clear(self.feathers);table.clear(self.trims);table.clear(self.beads)
  table.clear(self.ornaments);table.clear(self.parts);table.clear(self.frames);table.clear(self.geoWings);table.clear(self.geoHalos);table.clear(self.haloV2);table.clear(self.sketchEdges);table.clear(self.diamonds);table.clear(self.diamondTime)
@@ -149,7 +151,10 @@ function A:add(partInstance)
  return partInstance
 end
 function A:bind(char,body,head,s)
- if self.bindSettings==s and self.bindBody==body and self.bindHead==head and (not self.root or self.root.Parent) then return end
+ local wd,wt=Meshes.template(if s.wings then s.wingStyle else nil,"wing")
+ local hd,ht=Meshes.template(if s.halo then s.haloStyle else nil,"halo")
+ local sameTemplates=self.meshWingTemplate==wt and self.meshHaloTemplate==ht
+ if self.bindSettings==s and self.bindBody==body and self.bindHead==head and sameTemplates and (not self.root or self.root.Parent) then return end
  local wdetail=s.wingDetail or "High";local hdetail=s.haloDetail or "High"
  local v2Key={};local hasV2=false
  for i in S.haloV2Styles do local k="haloV2"..i
@@ -161,13 +166,24 @@ function A:bind(char,body,head,s)
   if self.root then self:clear() end
   self.bindSettings=s;self.bindBody=body;self.bindHead=head;return
  end
- if self.key==key and self.char==char and self.bindBody==body and self.bindHead==head and self.root and self.root.Parent then self.bindSettings=s;return end
+ if self.key==key and self.char==char and self.bindBody==body and self.bindHead==head and sameTemplates and self.root and self.root.Parent then self.bindSettings=s;return end
  self:clear()
  self.bindSettings=s;self.bindBody=body;self.bindHead=head
  self.key=key;self.char=char;self.scope=U.scope()
  self.root=self.scope:add(U.new("Folder",{Name="AetherAvatarFX"},self.parent))
  self.paintAt=-1
- if s.wings and sketchWings[s.wingStyle] and not is(s.wingStyle,"Seraphim","Crystal Wing","Burnt Fallen","Knife Wing") then
+ self.meshWingTemplate=wt;self.meshHaloTemplate=ht
+ local function attachMesh(def,template)
+  if not def then return nil end
+  local mesh=template and Meshes.clone(template,def,self.root)
+  if not mesh then self.meshStatus="Model unavailable: "..def.name;return nil end
+  for _,p in mesh.parts do table.insert(self.parts,p) end
+  return mesh
+ end
+ self.meshWing=attachMesh(wd,wt);self.meshHalo=attachMesh(hd,ht)
+ if wd then
+  -- Published mesh style; do not substitute the old outline geometry.
+ elseif s.wings and sketchWings[s.wingStyle] and not is(s.wingStyle,"Seraphim","Crystal Wing","Burnt Fallen","Knife Wing") then
   local def=sketchWings[s.wingStyle]
   for _,side in {-1,1} do
    for index,path in def.paths do
@@ -218,7 +234,9 @@ function A:bind(char,body,head,s)
    end
   end
  end
- if s.halo and haloFigures[s.haloStyle] then
+ if hd then
+  -- Published halo mesh; no segmented replacement.
+ elseif s.halo and haloFigures[s.haloStyle] then
   local sides=haloFigures[s.haloStyle]
   if s.haloStyle=="Infinity" then sides=if hdetail=="Balanced" then 24 elseif hdetail=="Ultra" then 48 else 40 end
   for ring=1,(if s.haloStyle=="Double Diamond" then 2 else 1) do
@@ -327,6 +345,8 @@ function A:step(char,s,t)
  local gait=math.sin(self.phase)*wingWalk
  local bob=math.abs(math.sin(self.phase))*haloWalk
  local mount=body.CFrame*CFrame.new(0,.17,body.Size.Z*.6+.08)
+ if self.meshWing then Meshes.step(self.meshWing,char,body,head,s,time,walk) end
+ if self.meshHalo then Meshes.step(self.meshHalo,char,body,head,s,time,walk) end
  local function submit(p,cf)
   p.CFrame=cf
  end

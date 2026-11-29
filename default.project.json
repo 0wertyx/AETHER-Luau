@@ -25,10 +25,15 @@
         "$attributes": {
           "EnabledRelay": true
         }
+      },
+      "AetherCosmeticAssets": {
+        "$path": "src/server/CosmeticAssets.server.luau"
       }
     },
     "StarterPlayer": {
-      "$properties": {"EnableMouseLockOption": false},
+      "$properties": {
+        "EnableMouseLockOption": false
+      },
       "StarterPlayerScripts": {
         "AetherClient": {
           "$path": "src/client/Aether.client.luau"
