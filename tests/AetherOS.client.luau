@@ -1,4 +1,4 @@
--- AETHER OS 0.4 | standalone UI prototype for Roblox Studio.
+-- AETHER OS 0.5 | standalone UI prototype for Roblox Studio.
 -- LocalScript in StarterPlayerScripts. Virtual filesystem only; no host commands.
 local Players=game:GetService("Players")
 local Input=game:GetService("UserInputService")
@@ -112,7 +112,7 @@ local fs={
  ["/"]={dir=true},["/home"]={dir=true},["/apps"]={dir=true},["/config"]={dir=true},["/system"]={dir=true},
  ["/home/readme.txt"]={data="Welcome to AETHER OS.\nThis disk lives in memory.\nType help in Kitty Terminal."},
  ["/config/theme.txt"]={data="theme=violet\nversion=0.4"},
- ["/system/version"]={data="AZR Kernel 0.4 / Luau sandbox"},
+ ["/system/version"]={data="AZR Kernel 0.5 / Luau sandbox"},
  ["/apps/kitty"]={data="Kitty Terminal"},["/apps/files"]={data="AZR Files"},
 }
 local changed=Instance.new("BindableEvent");changed.Parent=screen
@@ -419,7 +419,7 @@ apps.kitty={name="Kitty  /  Terminal",short=">_",width=500,height=326,build=func
   elseif cmd=="echo" then line(args)
   elseif cmd=="clear" then log.Text=""
   elseif cmd=="history" then line(table.concat(history,"\n"))
-  elseif cmd=="neofetch" then line("AETHER OS 0.4\nAZR Kernel / Luau\nShell: unified glass bar\nDisk: virtual / RAM\nKitty: command interpreter")
+  elseif cmd=="neofetch" then line("AETHER OS 0.5\nAZR Kernel / Luau\nShell: unified glass bar\nDisk: virtual / RAM\nKitty: command interpreter")
   elseif cmd=="open" then if apps[args] then openApp(args) else line("Apps: kitty, files, settings, tasks") end
   else line("Unknown command: "..cmd) end
   prompt.Text="azr:"..cwd.." $"
@@ -427,7 +427,7 @@ apps.kitty={name="Kitty  /  Terminal",short=">_",width=500,height=326,build=func
  end
  button(body,"Run",UDim2.new(1,-64,1,-35),UDim2.fromOffset(64,35),run)
  entry.FocusLost:Connect(function(enter) if enter then run() end end)
- line("AZR Kernel 0.4  ·  Kitty Terminal")
+ line("AZR Kernel 0.5  ·  Kitty Terminal")
  line("Type help to list virtual commands.")
 end}
 apps.files={name="AZR Files",short="Files",width=430,height=340,build=function(body,w)
@@ -538,7 +538,7 @@ watch(Input.InputBegan,function(i,processed)
  if i.KeyCode==Enum.KeyCode.Escape and popup then hidePopup() end
  if i.KeyCode==Enum.KeyCode.Space and (Input:IsKeyDown(Enum.KeyCode.LeftControl) or Input:IsKeyDown(Enum.KeyCode.RightControl)) then menu("apps") end
 end)
--- Optional CalciteCursorPack ModuleScript, installed in StarterPlayerScripts.
+-- Built-in Calcite cursor context resolver.
 -- Keep native cursor available when the pack or EditableImage API is unavailable.
 local function resizeCursor(e)
  if (e.l or e.r) and (e.t or e.b) then
@@ -579,18 +579,99 @@ local function cursorContext(p)
  end
  return "arrow"
 end
+--[=[
+Calcite Cursors 1.3.1
+MIT License
+Copyright (c) 2026 Magpyka
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+]=]
+local function installCalcite()
+ local AS=game:GetService("AssetService")
+ local ES=game:GetService("EncodingService")
+ local atlas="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"
+ local names={"arrow","hand","text","move","grab","ew","ns","nwse","nesw"}
+ local hotspots={arrow=Vector2.new(7,3),hand=Vector2.new(14,2),text=Vector2.new(16,16),move=Vector2.new(16,16),grab=Vector2.new(16,10),ew=Vector2.new(16,16),ns=Vector2.new(16,16),nwse=Vector2.new(16,16),nesw=Vector2.new(16,16)}
+ local images={}
+ local ok,err=pcall(function()
+  local packed=ES:Base64Decode(buffer.fromstring(atlas))
+  assert(ES:GetDecompressedBufferSize(packed,Enum.CompressionAlgorithm.Zstd)==36864,"Cursor atlas size mismatch")
+  local pixels=ES:DecompressBuffer(packed,Enum.CompressionAlgorithm.Zstd)
+  for i,name in ipairs(names) do
+   local rgba=buffer.create(4096)
+   for j=0,1023 do
+    local k=(i-1)*1024+j
+    local r=buffer.readu8(pixels,k)
+    buffer.writeu8(rgba,j*4,r)
+    buffer.writeu8(rgba,j*4+1,(r+buffer.readu8(pixels,9216+k))%256)
+    buffer.writeu8(rgba,j*4+2,(r+buffer.readu8(pixels,18432+k))%256)
+    buffer.writeu8(rgba,j*4+3,buffer.readu8(pixels,27648+k))
+   end
+   local im=assert(AS:CreateEditableImage({Size=Vector2.new(32,32)}),"EditableImage unavailable")
+   images[name]=im;im:WritePixelsBuffer(Vector2.zero,Vector2.new(32,32),rgba)
+  end
+ end)
+ if not ok then
+  for _,im in pairs(images) do im:Destroy() end
+  warn("Calcite cursor fallback: "..tostring(err));return
+ end
+ if not screen.Parent then for _,im in pairs(images) do im:Destroy() end;return end
+ local layer=Instance.new("ScreenGui")
+ layer.Name="AetherOSCalciteCursor";layer.IgnoreGuiInset=true;layer.ResetOnSpawn=false
+ layer.DisplayOrder=screen.DisplayOrder+1;layer.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
+ layer.Parent=gui
+ local cursor=Instance.new("ImageLabel")
+ cursor.Name="Pointer";cursor.Size=UDim2.fromOffset(32,32);cursor.BackgroundTransparency=1
+ cursor.Active=false;cursor.Interactable=false;cursor.Selectable=false;cursor.Visible=false
+ cursor.ZIndex=100;cursor.Parent=layer
+ local owned=false;local previous=true;local last=nil;local stopped=false
+ local conn,death
+ local function restore()
+  cursor.Visible=false
+  if owned then Input.MouseIconEnabled=previous;owned=false end
+ end
+ local function stop()
+  if stopped then return end;stopped=true
+  if conn then conn:Disconnect() end;if death then death:Disconnect() end
+  restore();layer:Destroy();for _,im in pairs(images) do im:Destroy() end
+ end
+ death=screen.Destroying:Connect(stop)
+ conn=Run.RenderStepped:Connect(function()
+  if not screen.Parent then stop();return end
+  if not screen.Enabled or not Input.MouseEnabled or Input:GetLastInputType()==Enum.UserInputType.Touch then restore();return end
+  local p=Input:GetMouseLocation()
+  local success,key=pcall(cursorContext,p)
+  if not success or not key then restore();return end
+  if not images[key] then key="arrow" end
+  if key~=last then
+   local shown=pcall(function() cursor.ImageContent=Content.fromObject(images[key]) end)
+   if not shown then stop();return end
+   last=key
+  end
+  local hot=hotspots[key]
+  cursor.Position=UDim2.fromOffset(p.X-hot.X,p.Y-hot.Y)
+  cursor.Visible=true
+  if not owned then previous=Input.MouseIconEnabled;owned=true end
+  Input.MouseIconEnabled=false
+ end)
+end
 task.defer(function()
  if not screen.Parent then return end
- local scripts=Players.LocalPlayer:FindFirstChild("PlayerScripts")
- local module=scripts and scripts:FindFirstChild("CalciteCursorPack")
- if not module and script and script.Parent then module=script.Parent:FindFirstChild("CalciteCursorPack") end
- if module and module:IsA("ModuleScript") then
-  local ok,pack=pcall(require,module)
-  if ok and type(pack)=="table" and type(pack.install)=="function" then
-   local success,err=pcall(pack.install,screen,cursorContext)
-   if not success then warn("Calcite cursor initialization failed: "..tostring(err)) end
-  end
- end
+ local ok,err=pcall(installCalcite)
+ if not ok then warn("Calcite cursor unavailable: "..tostring(err)) end
 end)
 local elapsed,frames=0,0
 watch(Run.RenderStepped,function(dt)
