@@ -1,14 +1,11 @@
 local Input=game:GetService("UserInputService");local Gui=game:GetService("GuiService");local U=require(script.Parent.Util);local VectorCursor=require(script.Parent.VectorCursor)
 local CursorTrail=require(script.Parent.CursorTrail)
 local V={};V.__index=V
-local preferences=UserSettings():GetService("UserGameSettings")
--- Do not run a second shoulder controller while Roblox owns mouse lock.
+-- A legacy Shift Lock preference only indicates availability, not active capture.
+-- Respect an actually centered mouse that AETHER does not own.
 function V:nativeLockAvailable()
- local ok,available=pcall(function()
-  return self.player.DevEnableMouseLock and preferences.ControlMode==Enum.ControlMode.MouseLockSwitch
- end)
- -- If the setting cannot be read, yield rather than fight the native controller.
- return not ok or available
+ if self.mouse~=nil or self.lockHum~=nil then return false end
+ return Input.MouseBehavior==Enum.MouseBehavior.LockCenter
 end
 function V.new(player,layer)
  local self=setmetatable({player=player,angle=0,clock=0},V)
