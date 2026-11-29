@@ -41,13 +41,14 @@ remote.OnServerEvent:Connect(function(player,op,data)
  if not ok then return end
  local old=active[player]
  local changed=not old or not same(old.packet,packet)
- active[player]={packet=packet,time=now}
- if not old then
+ local refresh=not old or now-(old.snapshotAt or 0)>=8
+ active[player]={packet=packet,time=now,snapshotAt=if refresh then now else old.snapshotAt}
+ if refresh then
   for other,entry in active do if other~=player and other.Parent==Players then remote:FireClient(player,"update",other,entry.packet) end end
  end
  -- Acknowledge every accepted share, including unchanged heartbeat packets.
  remote:FireClient(player,"ready",3)
- if changed then
+ if changed or refresh then
   for other in active do if other~=player and other.Parent==Players then remote:FireClient(other,"update",player,packet) end end
  end
 end)

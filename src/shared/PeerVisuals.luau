@@ -18,15 +18,19 @@ local function validAngle(n)
 end
 local quality={Low={radius=90,count=4,hz=15,pose=15},Balanced={radius=160,count=8,hz=30,pose=30},High={radius=240,count=12,hz=60,pose=60}}
 function P.new(player,scope)
- local self=setmetatable({player=player,scope=scope,peers={},active={},status="Peer visuals OFF",sendAt=0,selectAt=0,linkAt=0,lastHeartbeat=0},P)
+ local self=setmetatable({player=player,scope=scope,peers={},active={},status="Peer visuals OFF",sendAt=0,selectAt=0,linkAt=0,lastHeartbeat=0,received=0,renderErrors=0},P)
  scope:add(function() self:close() end)
  return self
 end
 function P:drop(player)
  local entry=self.peers[player]
  if not entry then return end
- if entry.fx then entry.fx:clear();entry.motion:destroy();entry.props:clear();entry.fx=nil end
+ if entry.fx then pcall(function() entry.fx:clear() end) end
+ if entry.motion then pcall(function() entry.motion:destroy() end) end
+ if entry.props then pcall(function() entry.props:clear() end) end
+ entry.fx=nil;entry.motion=nil;entry.props=nil;entry.char=nil
  self.peers[player]=nil
+ for i=#self.active,1,-1 do if self.active[i]==entry then table.remove(self.active,i) end end
 end
 function P:reset()
  for player in self.peers do self:drop(player) end
@@ -35,7 +39,7 @@ end
 function P:close()
  if self.link and self.enabled then pcall(function() self.link:FireServer("leave") end) end
  if self.connection then self.connection:Disconnect();self.connection=nil end
- self.link=nil;self.joined=false;self.enabled=false;self.sent=nil;self.pending=nil;self.lastSettings=nil;self.lastPublished=nil;self.lastPhysical=nil;self.ackMode=false;self.tiltMode=false;self.tiltAt=0;self.tiltX=0;self.tiltZ=0;self.lastAck=0;self.lastHeartbeat=0;self.sendAt=0;self.selectAt=0;self.linkAt=0;self:reset()
+ self.link=nil;self.joined=false;self.enabled=false;self.sent=nil;self.pending=nil;self.lastSettings=nil;self.lastPublished=nil;self.lastPhysical=nil;self.ackMode=false;self.tiltMode=false;self.tiltAt=0;self.tiltX=0;self.tiltZ=0;self.lastAck=0;self.lastHeartbeat=0;self.sendAt=0;self.selectAt=0;self.linkAt=0;self:reset();self.received=0;self.renderErrors=0
 end
 function P:connect(remote)
  self:close()
@@ -43,7 +47,7 @@ function P:connect(remote)
  self.connection=remote.OnClientEvent:Connect(function(op,who,packet,poseCharacter)
   if not self.enabled or self.link~=remote then return end
   if op=="ready" then self.joined=true;self.lastAck=os.clock();self.ackMode=who==2 or who==3;self.tiltMode=who==3;return end
-  if op=="remove" then self:drop(who);return end
+  if op=="remove" then if typeof(who)=="Instance" and who:IsA("Player") then self:drop(who) end;return end
   if typeof(who)~="Instance" or not who:IsA("Player") or who==self.player or who.Parent~=Players then return end
   if op=="tilt" then
    local entry=self.peers[who]
@@ -53,12 +57,16 @@ function P:connect(remote)
    return
   end
   if op~="update" then return end
-  local ok,settings=pcall(Schema.peerSettings,packet)
-  if not ok then return end
   local entry=self.peers[who]
+  if entry and same(entry.packet,packet) then return end
+  local ok,settings,config=pcall(function()
+   local clean=Schema.peerSettings(packet)
+   return clean,Studio.runtimeSettings(clean)
+  end)
+  if not ok then self.lastPacketError=tostring(settings);return end
   if not entry then entry={};self.peers[who]=entry end
-  entry.settings=settings;entry.config=Studio.runtimeSettings(settings);entry.packet=packet
-  self.selectAt=0
+  entry.settings=settings;entry.config=config;entry.packet=packet
+  self.received+=1;self.selectAt=0
  end)
 end
 function P:select(q)
@@ -86,6 +94,13 @@ function P:select(q)
   end
   if entry.char~=c.char then
    entry.fx:clear();entry.motion:bind(c.char);entry.props:clear();entry.char=c.char;entry.nextFX=0
+   entry.tilt=nil;entry.tiltAt=nil;entry.tiltCharacter=nil
+   entry.rigRetry=os.clock()+.65;entry.rigAttempts=0
+  elseif entry.rigRetry and os.clock()>=entry.rigRetry and (entry.rigAttempts or 0)<3 then
+   -- A streamed/respawning avatar may acquire its joints after the first bind.
+   entry.motion:bind(nil);entry.motion:bind(c.char)
+   entry.rigAttempts=(entry.rigAttempts or 0)+1
+   entry.rigRetry=os.clock()+1.5
   end
   entry.motion.peerPoseHz=if c.distance>q.radius*.6 then math.min(15,q.pose) else q.pose
   entry.hum=c.hum;entry.hz=if c.distance>q.radius*.6 then math.min(15,q.hz) else q.hz
@@ -93,7 +108,8 @@ function P:select(q)
  end
  for _,entry in self.peers do
   if entry.fx and not chosen[entry] then
-   entry.fx:clear();entry.motion:destroy();entry.props:clear();entry.fx=nil;entry.char=nil
+   pcall(function() entry.fx:clear() end);pcall(function() entry.motion:destroy() end);pcall(function() entry.props:clear() end)
+   entry.fx=nil;entry.motion=nil;entry.props=nil;entry.char=nil;entry.tilt=nil;entry.tiltAt=nil;entry.tiltCharacter=nil
   end
  end
 end
@@ -119,7 +135,8 @@ function P:step(s,gameMode,localMotion,dt)
   local track=localMotion.replicatedTrack
   local published=track~=nil and track.IsPlaying and track.Length>0
   local physical=localMotion.physicalLift~=nil
-  if self.lastSettings~=s or self.lastPublished~=published or self.lastPhysical~=physical then
+  if self.lastSettings~=s or self.lastPublished~=published or self.lastPhysical~=physical or now>=(self.captureAt or 0) then
+   self.captureAt=now+1
    local ok,packet=pcall(Schema.capturePeer,s,published,physical)
    if ok then self.pending=packet;self.lastSettings=s;self.lastPublished=published;self.lastPhysical=physical
    else self.pending=nil;self.status="Cannot encode cosmetics · retrying";return end
@@ -158,11 +175,11 @@ function P:step(s,gameMode,localMotion,dt)
     local cfg=entry.config
     if cfg and cfg.props and entry.settings.walkAnimation and not entry.settings.reduce then entry.props:update(entry.char,cfg.style,(if entry.settings.peerPublished then t else entry.motion.liveTime)*4,entry.hum:GetState()) else entry.props:clear() end
    end)
-   if not ok then entry.fx:clear();entry.props:clear();entry.nextFX=now+1 end
+   if not ok then self.renderErrors+=1;pcall(function() entry.fx:clear() end);pcall(function() entry.props:clear() end);entry.nextFX=now+1 end
   end
  end
  local count=0;for _ in self.peers do count+=1 end
- self.status=if self.joined then string.format("PEERS · %d connected / %d rendered",count,#self.active) else "Connecting to place relay..."
+ self.status=if self.joined then string.format("PEERS · %d connected / %d rendered | RX %d | FX errors %d",count,#self.active,self.received,self.renderErrors) else "Connecting to place relay..."
 end
 function P:restore()
  for _,entry in self.active do if entry.fx then entry.motion:restoreLive() end end
@@ -177,7 +194,7 @@ function P:animate(dt)
     local target=if fresh and hum and hum.Health>0 and not hum.Sit and not entry.settings.reduce then entry.tilt else Vector2.zero
     entry.motion:applyPeerAirTilt(entry.char,target,dt)
    end)
-   if not ok then entry.motion:restoreLive() end
+   if not ok then self.renderErrors+=1;pcall(function() entry.motion:restoreLive() end) end
   end
  end
 end

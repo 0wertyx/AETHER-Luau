@@ -3634,7 +3634,12 @@ local function frame(dt, now)
     local uiOK,uiError=pcall(ui.animateBackground,ui,now)
     if not uiOK and app.menuLayoutError~=uiError then app.menuLayoutError=uiError;app:log("Menu",uiError) elseif uiOK then app.menuLayoutError=nil end
     avatar:step(if app.mode == "Game" then character else nil, styled, workspace:GetServerTimeNow())
-    peers:step(styled, app.mode=="Game", walkMotion, dt)
+    local peerOK,peerError=pcall(peers.step,peers,styled,app.mode=="Game",walkMotion,dt)
+    if not peerOK then
+        if app.peerError~=peerError then app.peerError=peerError;app:log("Co-op",peerError) end
+        pcall(peers.close,peers);peers.linkAt=os.clock()+2
+        peers.status="Co-op recovery | "..tostring(peerError)
+    else app.peerError=nil end
     if peers.statusLabel and peers.statusLabel.Parent and peers.statusLabel.Text~=peers.status then peers.statusLabel.Text=peers.status end
     world:apply(styled)
     if ui:workspacePageVisible() and app.preview then
