@@ -3505,14 +3505,19 @@ end)
 scope:add(function() RunService:UnbindFromRenderStep(cameraDiagLateBinding) end)
 -- Cursor tracking is isolated from the expensive AETHER/EditableImage frame.
 -- Use a unique binding: cleaning up an older reload cannot unbind the newer one.
-local pointerRenderBinding = "AETHER_Pointer_" .. game:GetService("HttpService"):GenerateGUID(false)
-RunService:BindToRenderStep(pointerRenderBinding, Enum.RenderPriority.Last.Value, function(dt)
+local cameraFadeBinding="AETHER_CameraFade_"..game:GetService("HttpService"):GenerateGUID(false)
+RunService:BindToRenderStep(cameraFadeBinding,Enum.RenderPriority.Camera.Value-2,function(dt)
     if app.stopping or not gui.Parent then return end
     local fadeOK,fadeError=pcall(view.cameraFadeStep,view,app.s,dt,app.mode=="Game")
     if not fadeOK then
         pcall(view.clearCameraFade,view)
         if app.cameraFadeError~=fadeError then app.cameraFadeError=fadeError;warn("[AETHER CAMERA FADE]",fadeError) end
     else app.cameraFadeError=nil end
+end)
+scope:add(function() RunService:UnbindFromRenderStep(cameraFadeBinding);view:clearCameraFade() end)
+local pointerRenderBinding = "AETHER_Pointer_" .. game:GetService("HttpService"):GenerateGUID(false)
+RunService:BindToRenderStep(pointerRenderBinding, Enum.RenderPriority.Last.Value, function()
+    if app.stopping or not gui.Parent then return end
     local ok, err = pcall(view.cursorStep, view, app.s)
     if not ok then
         pcall(view.restoreCursor,view)
