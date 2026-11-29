@@ -538,6 +538,60 @@ watch(Input.InputBegan,function(i,processed)
  if i.KeyCode==Enum.KeyCode.Escape and popup then hidePopup() end
  if i.KeyCode==Enum.KeyCode.Space and (Input:IsKeyDown(Enum.KeyCode.LeftControl) or Input:IsKeyDown(Enum.KeyCode.RightControl)) then menu("apps") end
 end)
+-- Optional CalciteCursorPack ModuleScript, installed in StarterPlayerScripts.
+-- Keep native cursor available when the pack or EditableImage API is unavailable.
+local function resizeCursor(e)
+ if (e.l or e.r) and (e.t or e.b) then
+  return ((e.l and e.t) or (e.r and e.b)) and "nwse" or "nesw"
+ end
+ return (e.l or e.r) and "ew" or "ns"
+end
+local function cursorContext(p)
+ if drag then
+  if drag.kind=="resize" and drag.edges then return resizeCursor(drag.edges) end
+  return drag.kind=="pan" and "grab" or "move"
+ end
+ if not contains(root,p) then return nil end
+ if desktopPoint(p) then
+  local w,hit=hitWindow(p)
+  if w then
+   local e=resizeEdges(w,p,false)
+   if e then return resizeCursor(e) end
+   local o=hit
+   while o and o~=w.frame do
+    if o:IsA("TextBox") then return "text" end
+    if o:IsA("GuiButton") then return "hand" end
+    o=o.Parent
+   end
+   if w.title and (hit==w.title or hit:IsDescendantOf(w.title)) and not w.max then return "move" end
+  end
+ end
+ for _,hit in ipairs(gui:GetGuiObjectsAtPosition(p.X,p.Y)) do
+  if hit:IsDescendantOf(screen) then
+   local o=hit
+   while o and o~=screen do
+    if o:IsA("TextBox") then return "text" end
+    if o:IsA("GuiButton") then return "hand" end
+    o=o.Parent
+   end
+   break
+  end
+ end
+ return "arrow"
+end
+task.defer(function()
+ if not screen.Parent then return end
+ local scripts=Players.LocalPlayer:FindFirstChild("PlayerScripts")
+ local module=scripts and scripts:FindFirstChild("CalciteCursorPack")
+ if not module and script and script.Parent then module=script.Parent:FindFirstChild("CalciteCursorPack") end
+ if module and module:IsA("ModuleScript") then
+  local ok,pack=pcall(require,module)
+  if ok and type(pack)=="table" and type(pack.install)=="function" then
+   local success,err=pcall(pack.install,screen,cursorContext)
+   if not success then warn("Calcite cursor initialization failed: "..tostring(err)) end
+  end
+ end
+end)
 local elapsed,frames=0,0
 watch(Run.RenderStepped,function(dt)
  elapsed+=dt;frames+=1

@@ -10,3 +10,6 @@ Standalone LocalScript for StarterPlayerScripts in an owned Roblox Studio experi
 - Home resets camera to 100%; dock reveals offscreen apps.
 - Kitty and AZR Files share a session-only virtual filesystem.
 - Runtime and input behavior need Studio testing. Main AETHER build unchanged.
+
+## Optional Calcite cursor pack
+Place the supplied CalciteCursorPack ModuleScript in StarterPlayerScripts. The prototype detects it in PlayerScripts on startup. The module includes the original MIT notice and 32px cursor frames. Normal, button, text, move, pan, horizontal, vertical and diagonal resize states. Native cursor remains enabled if no pack is installed. Module asset data is supplied separately; runtime not yet tested.
