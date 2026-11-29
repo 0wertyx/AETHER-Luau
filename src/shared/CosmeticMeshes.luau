@@ -232,6 +232,139 @@ local function rcColor(value,fallback)
  local n=tonumber((tostring(value or fallback):gsub("#","")),16) or tonumber(fallback,16)
  return Color3.fromRGB(math.floor(n/65536)%256,math.floor(n/256)%256,n%256)
 end
+-- Stylized local forms; no combat, hitboxes, or character physics.
+local stages={Rinkaku=1,["Half Kakuja"]=2,["Full Kakuja"]=3,["Post Dragon"]=4}
+local function formPart(folder,name,glow)
+ local p=Instance.new("Part");p.Name=name;p.Shape=Enum.PartType.Ball
+ p.Anchored=true;p.CanCollide=false;p.CanTouch=false;p.CanQuery=false;p.CastShadow=false
+ p.Material=if glow then Enum.Material.Neon else Enum.Material.SmoothPlastic
+ p.Transparency=1;p.Size=Vector3.new(.08,.08,.08);p.Parent=folder
+ return p
+end
+local function releaseGesture(f)
+ if not f.joints then return end
+ for _,j in ipairs(f.joints) do
+  if j.motor.Parent and j.motor.C0==j.last then j.motor.C0=j.base end
+ end
+ f.joints=nil
+end
+local function beginForm(record,stage,now,animate,char)
+ local old=record.form
+ if old then releaseGesture(old);old.folder:Destroy() end
+ local f={stage=stage,start=now,animate=animate,plates={},cells={}}
+ local folder=Instance.new("Folder");folder.Name="AetherKaguneForm";folder.Parent=record.model;f.folder=folder
+ record.form=f
+ if not record.formCleanup then
+  record.formCleanup=record.model.Destroying:Connect(function()
+   if record.form then releaseGesture(record.form) end
+  end)
+ end
+ if stage>1 then
+  local count=if stage==2 then 6 elseif stage==3 then 12 else 18
+  for i=1,count do
+   local shell=formPart(folder,"KakujaScale_"..i,false)
+   local vein=formPart(folder,"RCVein_"..i,true)
+   f.plates[i]={shell=shell,vein=vein}
+  end
+ end
+ if animate then
+  for i=1,24 do f.cells[i]=formPart(folder,"RCCondensation_"..i,true) end
+  f.joints={}
+  for _,m in char:GetDescendants() do
+   if m:IsA("Motor6D") then
+    local n=m.Name:gsub(" ","")
+    local side=if n:find("Right",1,true) then 1 elseif n:find("Left",1,true) then -1 else 0
+    local role=if n:find("Shoulder",1,true) then "shoulder" elseif n:find("Elbow",1,true) then "elbow" elseif n:find("Wrist",1,true) then "wrist" else nil
+    if role and side~=0 then table.insert(f.joints,{motor=m,base=m.C0,last=m.C0,role=role,side=side}) end
+   end
+  end
+ end
+ return f
+end
+local function smoothstep(x)
+ x=math.clamp(x,0,1);return x*x*(3-2*x)
+end
+local function formState(record,s,now,allowed,char)
+ local stage=stages[s.kaguneStage] or 1
+ local f=record.form
+ if not f or f.stage~=stage then f=beginForm(record,stage,now,allowed==true and s.kaguneTransform~=false and not s.reduce,char) end
+ if s.reduce or s.kaguneTransform==false or not allowed then f.animate=false;releaseGesture(f) end
+ local duration=math.clamp((tonumber(s.kaguneTransformMs) or 1700)/1000,.8,3)
+ local age=if f.animate then math.max(0,now-f.start)/duration else 1
+ local reveal=smoothstep((age-.25)/.75)
+ if f.joints then
+  local gesture=smoothstep(age/.18)*(1-smoothstep((age-.26)/.24))
+  local snap=smoothstep((age-.21)/.035)*(1-smoothstep((age-.245)/.10))
+  if age>=.5 then releaseGesture(f)
+  else
+   for _,j in ipairs(f.joints) do
+    local m=j.motor
+    if m.Parent and m.C0==j.last then
+     local offset
+     if j.role=="shoulder" then offset=CFrame.Angles(-.9*gesture,0,-j.side*.55*gesture)
+     elseif j.role=="elbow" then offset=CFrame.Angles(-.95*gesture,0,0)
+     else offset=CFrame.Angles(.18*snap,0,j.side*.28*snap) end
+     m.C0=j.base*offset;j.last=m.C0
+    end
+   end
+  end
+ end
+ return f,reveal,age
+end
+local function formPaint(record,f,reveal,age,body,head,s,now)
+ local stage=f.stage
+ local a=rcColor(s.kaguneFxA,"FF254D");local b=rcColor(s.kaguneFxB,"20020B")
+ local tint=if stage==4 then a:Lerp(Color3.fromRGB(255,235,245),.42) else a
+ local base=body.CFrame
+ local unit=math.clamp(body.Size.X/2,.65,1.5)
+ local pulse=if s.reduce then 0 else math.sin(now*3.8)
+ if not f.nextPaint or now>=f.nextPaint then
+  f.nextPaint=now+1/30
+  for i,p in ipairs(f.plates) do
+   local side=if i%2==0 then 1 else -1
+   local row=math.floor((i-1)/2)
+   local localCf,sz
+   if row<3 then
+    localCf=CFrame.new(side*(.38+.13*row),.55-row*.42,.5)*CFrame.Angles(.22,0,side*.35)
+    sz=Vector3.new(.66,.85,.32)
+   elseif row<6 then
+    localCf=CFrame.new(side*(.75+.14*(row-3)),.62-(row-3)*.40,if row==3 then .12 else -.24)*CFrame.Angles(.12,side*.12,side*.35)
+    sz=Vector3.new(.65,.72,.42)
+   else
+    local k=row-6
+    localCf=CFrame.new(side*(1.35+k*.55),.72+k*.48,.65+k*.12)*CFrame.Angles(.22,side*.3,-side*(.56+k*.15+pulse*.035))
+    sz=Vector3.new(.65,2.3+k*.45,.38)
+   end
+   local growth=math.max(.08,reveal)
+   local cf=base*CFrame.new(localCf.Position*unit*growth)*localCf.Rotation
+   p.shell.Size=sz*unit*growth;p.shell.CFrame=cf;p.shell.Color=b:Lerp(tint,if stage==4 then .24 else .12)
+   p.shell.Transparency=1-reveal*.94
+   p.vein.Size=Vector3.new(sz.X*.17,sz.Y*.87,sz.Z*.22)*unit*growth
+   p.vein.CFrame=cf*CFrame.new(0,0,sz.Z*.49*unit*growth);p.vein.Color=tint
+   p.vein.Transparency=1-reveal*(.58+.15*pulse)
+  end
+ end
+ if #f.cells>0 then
+  if age>=1 or s.reduce or s.kaguneFx==false then
+   for _,p in ipairs(f.cells) do p:Destroy() end;table.clear(f.cells)
+  else
+   local converge=smoothstep((age-.06)/.67)
+   local alpha=math.sin(math.pi*math.clamp(age,0,1))
+   for i,p in ipairs(f.cells) do
+    local angle=i*2.399963+age*5
+    local radius=(1.6+.8*(i%4)/3)*(1-converge)+.10
+    local y=((i%7)-3)*.37*(1-converge)
+    local point=base:PointToWorldSpace(Vector3.new(math.cos(angle)*radius,y,.58+math.sin(angle)*radius))
+    local size=(.055+.025*(i%3))*unit*(.8+.5*alpha)
+    p.Size=Vector3.new(size,size,size);p.CFrame=CFrame.new(point)
+    p.Color=if i%3==0 then tint:Lerp(Color3.new(1,1,1),.5) else tint
+    p.Transparency=1-alpha*.94
+   end
+  end
+ end
+ for _,p in ipairs(record.parts) do p.Transparency=1-reveal end
+end
+
 local function rcAmount(value,default,max)
  return math.clamp(tonumber(value) or default,0,max)/100
 end
@@ -240,10 +373,10 @@ local function rcEmitter(parent,smoke)
  e.Name=if smoke then "RCMist" else "RCSparks"
  e.Texture=if smoke then "rbxasset://textures/particles/smoke_main.dds" else "rbxasset://textures/particles/sparkles_main.dds"
  e.Rate=0;e.Enabled=false;e.LightInfluence=0;e.LightEmission=if smoke then .05 else .85
- e.Lifetime=if smoke then NumberRange.new(.35,.65) else NumberRange.new(.18,.4)
- e.Speed=if smoke then NumberRange.new(.3,1.1) else NumberRange.new(1,3)
+ e.Lifetime=if smoke then NumberRange.new(.28,.52) else NumberRange.new(.22,.55)
+ e.Speed=if smoke then NumberRange.new(.12,.65) else NumberRange.new(.6,2.2)
  e.Drag=2;e.SpreadAngle=Vector2.new(180,180);e.Rotation=NumberRange.new(-180,180);e.RotSpeed=NumberRange.new(-70,70)
- e.Size=if smoke then NumberSequence.new({NumberSequenceKeypoint.new(0,.16),NumberSequenceKeypoint.new(.6,.65),NumberSequenceKeypoint.new(1,.85)}) else NumberSequence.new(.17,0)
+ e.Size=if smoke then NumberSequence.new({NumberSequenceKeypoint.new(0,.16),NumberSequenceKeypoint.new(.6,.65),NumberSequenceKeypoint.new(1,.85)}) else NumberSequence.new({NumberSequenceKeypoint.new(0,.045),NumberSequenceKeypoint.new(.20,.095),NumberSequenceKeypoint.new(1,0)})
  e.Transparency=NumberSequence.new(if smoke then .68 else .2,1)
  e.Parent=parent
  return e
@@ -291,7 +424,8 @@ local function rcStep(record,s,now,move,still,allowed,char)
  local glow=rcAmount(s.kaguneFxGlow,75,100)
  local trailPower=rcAmount(s.kaguneFxTrail,70,100)
  local hum=char:FindFirstChildOfClass("Humanoid")
- local boost=1+.55*math.clamp(move or 0,0,1)+(if hum and hum.FloorMaterial==Enum.Material.Air then .2 else 0)
+ local stage=record.form and record.form.stage or 1
+ local boost=(1+.42*math.clamp(move or 0,0,1)+(if hum and hum.FloorMaterial==Enum.Material.Air then .15 else 0))*(1+(stage-1)*.16)
  local pulse=if s.kaguneFxPulse==false then 1 else .8+.2*math.sin(now*4.5)
  local a=rcColor(s.kaguneFxA,"FF254D");local b=rcColor(s.kaguneFxB,"20020B")
  local palette=tostring(a).."/"..tostring(b)
@@ -306,9 +440,10 @@ local function rcStep(record,s,now,move,still,allowed,char)
  rc.highlight.FillTransparency=1-math.clamp(glow*(.12*pulse+.3*flash),0,.55)
  rc.highlight.OutlineTransparency=1-math.clamp(glow*(.35*pulse+.3*flash),0,.75)
  for _,tip in ipairs(rc.tips) do
-  tip.sparks.Enabled=density>0;tip.sparks.Rate=math.min(18,8*density*boost)
-  tip.smoke.Enabled=density>0;tip.smoke.Rate=math.min(10,5*density*boost)
-  tip.trail.Enabled=trailPower>0;tip.trail.Lifetime=.05+.17*trailPower*boost
+  tip.sparks.Enabled=density>0;tip.sparks.Rate=math.min(20,11*density*boost)
+  tip.smoke.Enabled=density>0;tip.smoke.Rate=math.min(5,2*density*boost)
+  tip.trail.Enabled=trailPower>0;tip.trail.Lifetime=.06+.12*trailPower*boost
+  tip.trail.WidthScale=NumberSequence.new(.35+.28*trailPower,0)
   if not rc.burstDone and s.kaguneFxBurst~=false and density>0 then
    tip.sparks:Emit(math.floor(12*density));tip.smoke:Emit(math.floor(5*density))
   end
@@ -323,12 +458,17 @@ function M.step(record,char,body,head,s,time,walk,allowKaguneFx)
  local halo=def.kind=="halo"
  local bodyScale=math.clamp(body.Size.X/2,.65,1.5)
  local factor=if halo then (s.haloRadius or 88)/88 else (s.wingSpan or 100)/100*bodyScale
- local scale=math.clamp(def.width/record.width0*factor,.05,20)
- if not record.lastScale or math.abs(record.lastScale-scale)>.0001 then
-  model:ScaleTo(record.scale0*scale);record.lastScale=scale;record.lastTarget=nil
- end
  local still=s.reduce==true
  local now=os.clock()
+ local form,reveal,age
+ if def.kind=="kagune" then
+  form,reveal,age=formState(record,s,now,allowKaguneFx,char)
+  factor*=({1,1.12,1.26,1.43})[form.stage]*(.28+.72*reveal)
+ end
+ local scale=math.clamp(def.width/record.width0*factor,.05,20)
+ if (not record.lastScale or math.abs(record.lastScale-scale)>.0005) and (not record.scaleAt or now-record.scaleAt>=1/30 or not form or reveal==1) then
+  model:ScaleTo(record.scale0*scale);record.lastScale=scale;record.lastTarget=nil;record.scaleAt=now
+ end
  local dt=math.clamp(now-(record.motionClock or now),0,.1)
  record.motionClock=now
  local speed=math.max(0,if halo then (s.haloSpin or 75)/75 else (s.wingBeat or 90)/90)
@@ -362,6 +502,7 @@ function M.step(record,char,body,head,s,time,walk,allowKaguneFx)
  end
  target=target*CFrame.Angles(0,math.rad(def.yaw),0)
  if target~=record.lastTarget then model:PivotTo(target);record.lastTarget=target end
+ if form then formPaint(record,form,reveal,age,body,head,s,now) end
  if halo and def.tint then
   local hex=(s.haloColor or "FFFFFF"):gsub("#","")
   local rgb=tonumber(hex,16) or 0xFFFFFF
@@ -384,7 +525,8 @@ function M.step(record,char,body,head,s,time,walk,allowKaguneFx)
   if not still then
    if def.kind=="kagune" then
     local q=phase+r.tail*1.37-r.seg*.58
-    local amp=(.025+r.seg*.013)*(1+move*.48)*motion
+    local stage=if form then form.stage else 1
+    local amp=(.025+r.seg*.013)*(1+move*.48)*motion*(1+(stage-1)*.24)
     tf=CFrame.Angles(math.sin(q)*amp,math.cos(q+r.tail)*amp*.72,math.sin(q*2)*amp*.23)
    elseif halo then
     local index=r.ring or r.depth

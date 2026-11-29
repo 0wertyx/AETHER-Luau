@@ -1867,6 +1867,12 @@ local quickSwitches={
 function UI:visualBind(id)
  local kind,style=id:match("^visual|([^|]+)|(.+)$")
  local a=self.app
+ if kind=="stage" and table.find(S.defs.kaguneStage.min,style) then
+  local function active() return a.s.wings and a.s.wingStyle=="Kagune" and a.s.kaguneStage==style end
+  return {label="Kagune: "..style,read=active,invoke=function()
+   if active() then a:set("wings",false) else a:patch({wings=true,wingStyle="Kagune",kaguneStage=style}) end
+  end}
+ end
  if kind=="fx" and style=="Kagune" then
   return {label="Kagune FX",read=function() return a.s.kaguneFx==true end,invoke=function() a:set("kaguneFx",not a.s.kaguneFx) end}
  end
@@ -2136,6 +2142,12 @@ function UI:buildQuick()
    local action=owner:visualBind(id)
    if action then q:addBind(id,action.label,action.invoke,action.read) end
   end
+ end
+ q:title("KAGUNE STAGES")
+ for _,style in S.defs.kaguneStage.min do
+  local id="visual|stage|"..style
+  local action=owner:visualBind(id)
+  q:addBind(id,action.label,action.invoke,action.read)
  end
  q:title("KAGUNE FX KEYBIND")
  local rc=owner:visualBind("visual|fx|Kagune")
