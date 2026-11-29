@@ -731,8 +731,11 @@ local function visualsHub(a,kind,ui)
     ed:chips({"Disable all halos"},function() a:set("halo",false) end,1)
    elseif kind=="Wings" then
     if item.name=="Kagune" then
+     ed:title("CHARACTER OUTFIT")
+     ed:control("kaguneOutfit")
+     ed:note("Local costume overlay. Original restores your own avatar.",44)
      ed:title("KAGUNE FX")
-     ed:group("Kagune FX")
+     ed:group("Kagune FX",{kaguneOutfit=true})
     end
     ed:group("Wings",{wingStyle=true,wings=true})
    else
