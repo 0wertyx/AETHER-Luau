@@ -6732,12 +6732,12 @@ function E.render(a,tab,ui)
     end)
    end
    ui:chips({"Restore original values"},function() vb:reset();a:clearSavedMultipliers();ui:sync() end,1)
-   ui:title("BALL BOUNDS PREVIEW")
-   ui:note("Purple = model bounds; amber = primary part bounds; blue = scaled preview. Visual only; does not alter the ball or hit acceptance.",72)
-   local radiusField=ui:box("Preview scale (1-20)",tostring(vb.ballRadius.factor),32,function(raw)
+   ui:title("BALL HITBOX / LOCAL BOUNDS")
+   ui:note("Purple = model bounds; amber = primary part bounds; blue = original contact bounds. Local size experiment; server contact rules are unchanged.",72)
+   local radiusField=ui:box("Local size factor (1-20)",tostring(vb.ballRadius.factor),32,function(raw)
     vb:setBallRadiusFactor(assert(tonumber(raw),"Enter a number"))
    end)
-   ui:chips({"Toggle Ball Preview"},function() vb:toggleBallRadius();ui:sync() end,1,function() return if vb.ballRadius.enabled then "Toggle Ball Preview" else "" end)
+   ui:chips({"Toggle Ball Expander"},function() vb:toggleBallRadius();ui:sync() end,1,function() return if vb.ballRadius.enabled then "Toggle Ball Expander" else "" end)
    ui:chips({"Show Bounds"},function() vb:toggleBallRadiusGuide();ui:sync() end,1,function() return if vb.ballRadius.show then "Show Bounds" else "" end)
    local radiusStatus=ui:note("",72)
    local function refreshRadius()
@@ -7441,7 +7441,7 @@ range("VolleyballState","vbPingMs","Manual visual delay (ms)",80,0,500)
 choice("VolleyballState","vbCameraAim","Camera aim","Off",{"Free zone","Court center","Off"})
 choice("VolleyballState","vbTiltAim","Tilt aim","Correct edges",{"Correct edges","Aim center","Aim left","Aim right","Free zone"})
 -- Decimal module options use the same JSON/profile pipeline as toggles.
-def("VolleyballState","vbBallFactor","Ball preview scale","real",2,1,20)
+def("VolleyballState","vbBallFactor","Local ball size factor","real",2,1,20)
 def("VolleyballState","vbTiltScale","Curve input strength","real",1,0,1)
 S.vbMultiplierNames={"BlockPower","BumpPower","DashPower","DiveSpeed","DrawPower","JumpPower","ServePower","SetPower","Speed"}
 for _,name in S.vbMultiplierNames do
@@ -12186,7 +12186,7 @@ do
 end
 
 
--- Read-only ball bounds visualizer. Never resizes, hides, clones or modifies the game ball.
+-- Local ball bounds experiment. Track only identified ball parts; server contact rules remain unchanged.
 do
     local vb=app.volleyball
     local rs=game:GetService("ReplicatedStorage")
@@ -12194,10 +12194,22 @@ do
     local exp={factor=2,enabled=false,show=true,status="Off",reconnects=0}
     vb.ballRadius=exp
     local selected,folder,anchor,actual,preview,queryBox
+    local entries={}
     local controller,controllerRetry=nil,0
     local searchAt,nextAt,diagnosticAt=0,0,0
     local lastActive,lastPrimary,lastParts,lastSize,lastFailure=nil,nil,nil,nil,nil
+    local function release(part,e)
+        if part.Parent then
+            pcall(function()
+                if part.Size==e.applied then part.Size=e.base end
+                if e.copy and part.LocalTransparencyModifier==1 then part.LocalTransparencyModifier=e.ltm end
+            end)
+        end
+        if e.copy then e.copy:Destroy() end
+        entries[part]=nil
+    end
     local function clear()
+        for part,e in pairs(table.clone(entries)) do release(part,e) end
         if folder then folder:Destroy() end
         selected,folder,anchor,actual,preview,queryBox=nil,nil,nil,nil,nil,nil
         lastPrimary,lastParts,lastSize=nil,nil,nil
@@ -12218,7 +12230,7 @@ do
         local function add(obj,id,source)
             if typeof(obj)~="Instance" or not obj:IsDescendantOf(workspace) then return end
             if not (obj:IsA("BasePart") or obj:IsA("Model")) then return end
-            if source~="controller" and obj:IsA("BasePart") then
+            if obj:IsA("BasePart") then
                 local model=obj:FindFirstAncestorWhichIsA("Model")
                 if model and model.Name:match("^CLIENT_BALL_") then obj=model end
             end
@@ -12269,6 +12281,79 @@ do
         queryBox=box("PrimaryPartBounds",Color3.fromRGB(255,191,100),.90)
         exp.reconnects+=1
     end
+    local function attachPart(part)
+        local e={base=part.Size,applied=part.Size,ltm=part.LocalTransparencyModifier}
+        entries[part]=e
+        -- A separate, noninteractive visual preserves the original skin when possible.
+        if part.Transparency<1 then
+            local old=part.Archivable
+            local ok,copy=pcall(function() part.Archivable=true;return part:Clone() end)
+            pcall(function() part.Archivable=old end)
+            if ok and copy then
+                for _,child in copy:GetChildren() do
+                    if not (child:IsA("SurfaceAppearance") or child:IsA("Decal") or child:IsA("Texture") or child:IsA("SpecialMesh")) then child:Destroy() end
+                end
+                for _,obj in copy:GetDescendants() do
+                    for _,tag in tags:GetTags(obj) do tags:RemoveTag(obj,tag) end
+                end
+                for _,tag in tags:GetTags(copy) do tags:RemoveTag(copy,tag) end
+                copy.Name="BallSkin";copy.Anchored=true;copy.CanCollide=false;copy.CanTouch=false;copy.CanQuery=false;copy.CastShadow=false
+                copy.LocalTransparencyModifier=e.ltm;copy.Parent=folder;e.copy=copy
+            end
+        end
+        return e
+    end
+    local function contactParts(obj)
+        if obj:IsA("BasePart") then return if obj.CanQuery then {obj} else {} end
+        local explicit,queryable={},{}
+        for _,part in obj:GetDescendants() do
+            if part:IsA("BasePart") and part.CanQuery then
+                table.insert(queryable,part)
+                local name=string.lower(part.Name)
+                if name=="hitbox" or name=="collision" or name=="collider" or name=="ballhitbox" then table.insert(explicit,part) end
+            end
+        end
+        if #explicit>0 then return explicit end
+        local primary=obj.PrimaryPart
+        if primary and primary.CanQuery then return {primary} end
+        if #queryable==1 then return queryable end
+        return {}
+    end
+    local function updateParts(obj)
+        local targets=contactParts(obj)
+        local keep={}
+        local failures=0
+        for _,part in targets do keep[part]=true end
+        for part,e in pairs(table.clone(entries)) do if not keep[part] then release(part,e) end end
+        for _,part in targets do
+            local ok,why=pcall(function()
+                local e=entries[part] or attachPart(part)
+                local size=part.Size
+                if size~=e.applied then
+                    e.base=Vector3.new(
+                        if math.abs(size.X-e.applied.X)>.0001 then size.X else e.base.X,
+                        if math.abs(size.Y-e.applied.Y)>.0001 then size.Y else e.base.Y,
+                        if math.abs(size.Z-e.applied.Z)>.0001 then size.Z else e.base.Z)
+                end
+                local wanted=e.base*exp.factor
+                if e.wanted~=wanted or size~=e.applied then part.Size=wanted;e.wanted=wanted end
+                e.applied=part.Size
+                if e.copy and e.copy.Parent then
+                    if part.LocalTransparencyModifier~=1 then e.ltm=part.LocalTransparencyModifier end
+                    e.copy.Size=e.base;e.copy.CFrame=part.CFrame;e.copy.Color=part.Color;e.copy.Transparency=part.Transparency
+                    e.copy.LocalTransparencyModifier=e.ltm
+                    part.LocalTransparencyModifier=1
+                end
+            end)
+            if not ok then
+                failures+=1
+                local e=entries[part];if e then release(part,e) end
+                local msg=tostring(why)
+                if msg~=lastFailure then lastFailure=msg;app:log("Ball bounds",msg) end
+            end
+        end
+        return #targets,failures
+    end
     function vb:setBallRadiusFactor(value)
         assert(type(value)=="number" and value==value and value>=1 and value<math.huge,"Enter a finite number >= 1")
         exp.factor=math.clamp(value,1,20)
@@ -12297,10 +12382,18 @@ do
         if now>=searchAt then
             searchAt=now+(if selected then .6 else .35)
             local obj,why=findBall(now,active)
-            if obj~=selected then clear();if obj then attach(obj) end end
-            if obj then source=why else exp.status=why;return end
+            if obj then
+                if obj~=selected then attach(obj) end
+                source=why
+            else
+                -- A transient unresolved lookup must not tear down a still-valid ball.
+                -- An active-ID change or destroyed object is handled above.
+                if not selected then exp.status=why;return end
+                source="retained | "..why
+            end
         end
         if not selected then return end
+        local targets,failures=updateParts(selected)
         local cf,size,primary
         if selected:IsA("Model") then
             cf,size=selected:GetBoundingBox();primary=selected.PrimaryPart
@@ -12308,7 +12401,9 @@ do
         if size~=size or size.Magnitude<=0 or size.Magnitude>10000 then exp.status="Invalid model bounds";return end
         anchor.CFrame=cf
         actual.Size=size;actual.Visible=exp.show
-        preview.Size=size*exp.factor;preview.Visible=exp.show and exp.factor>1
+        local sample,e=next(entries)
+        preview.Visible=exp.show and sample~=nil
+        if sample and e then preview.Size=e.base;preview.CFrame=cf:ToObjectSpace(sample.CFrame) end
         queryBox.Visible=exp.show and primary~=nil
         if primary then queryBox.Size=primary.Size;queryBox.CFrame=cf:ToObjectSpace(primary.CFrame) end
         if now>=diagnosticAt or primary~=lastPrimary then
@@ -12321,8 +12416,9 @@ do
                 end
             end
             lastPrimary,lastParts,lastSize=primary,parts,size
-            exp.status=string.format("%s | %s | %d parts / %d queryable | %.2f x %.2f x %.2f studs | preview %.2fx",
-                source,if primary then primary.ClassName else selected.ClassName,parts,queryable,size.X,size.Y,size.Z,exp.factor)
+            local detail=if sample and e then string.format("local %.2fx / %.2fx / %.2fx",e.applied.X/e.base.X,e.applied.Y/e.base.Y,e.applied.Z/e.base.Z) else "No unambiguous queryable contact part"
+            exp.status=string.format("%s | %s | %d parts / %d queryable | %d targets / %d errors | %s",
+                source,if primary then primary.ClassName else selected.ClassName,parts,queryable,targets,failures,detail)
         end
     end
     scope:on(RunService.RenderStepped,function()
