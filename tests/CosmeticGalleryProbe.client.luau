@@ -9,6 +9,14 @@ local catalog={
  Astral={meshes={72173636306529,122392467471000,108501447915612},textures={96795876133551,82904280335342,84812853778034},kind="wing"},
  Celestial={meshes={91719470021815,128301832817466,77837394673643},textures={128898274773035,123504209228870,77812877126251},kind="halo"},
  Stellaris={meshes={111373343447205,119251548847198,77671796167696},textures={96475374422825,117005688371411,7440423303140},kind="halo"},
+ ["Phoenix"]={meshes={74138024613830,75765317484471,90856920858115},textures={72231602440475,140164769933175,139325802829510},kind="wing"},
+ ["Raven"]={meshes={111515422632348,111272723386278,104630685414904},textures={70451933981342,122446247324479,91488565823230},kind="wing"},
+ ["Butterfly"]={meshes={95582489521621,133109666128928,134666878128662},textures={123011944757227,91779387235243,75494479885417},kind="wing"},
+ ["Crystal Wing"]={meshes={96192866558238,127662974953105,106434860079975},textures={112471931039485,105047508679344,91044943282852},kind="wing"},
+ ["Crown"]={meshes={86056850731869,131479326349197,81802360391686},textures={140189849058040,90375983895490,78556682615489},kind="halo"},
+ ["Eclipse"]={meshes={108625115850592,133260259020260,74023831300180},textures={126654568208788,116819015769760,122925467579339},kind="halo"},
+ ["Orbitals"]={meshes={125661136252203,91226304203372,111031547823674},textures={98043898308709,91853338352686,83836233870065},kind="halo"},
+ ["Starfall"]={meshes={118931825114679,133695455969902,127201560892492},textures={105920818057516,76653719795423,134642220671524},kind="halo"},
 }
 for _,name in ipairs({"AetherRinkakuVisualProbe","AetherRinkakuRigProbe","AetherRinkakuPerfProbe","AetherCosmeticGalleryProbe"}) do
  local old=gui:FindFirstChild(name);if old then old:Destroy() end
@@ -16,7 +24,7 @@ end
 local screen=Instance.new("ScreenGui");screen.Name="AetherCosmeticGalleryProbe";screen.ResetOnSpawn=false;screen.DisplayOrder=50;screen.Parent=gui
 local frame=Instance.new("Frame");frame.Size=UDim2.fromScale(.72,.75);frame.Position=UDim2.fromScale(.14,.125);frame.BackgroundColor3=Color3.fromRGB(22,19,30);frame.Parent=screen
 local status=Instance.new("TextLabel");status.Size=UDim2.new(1,-50,0,38);status.BackgroundTransparency=1;status.TextColor3=Color3.new(1,1,1);status.TextSize=16;status.Text="Select model";status.Parent=frame
-local view=Instance.new("ViewportFrame");view.Size=UDim2.new(1,-16,1,-122);view.Position=UDim2.fromOffset(8,74);view.BackgroundColor3=Color3.fromRGB(36,31,47);view.Ambient=Color3.fromRGB(160,160,160);view.LightColor=Color3.new(1,1,1);view.LightDirection=Vector3.new(-1,-1,-1);view.Parent=frame
+local view=Instance.new("ViewportFrame");view.Size=UDim2.new(1,-16,1,-192);view.Position=UDim2.fromOffset(8,144);view.BackgroundColor3=Color3.fromRGB(36,31,47);view.Ambient=Color3.fromRGB(160,160,160);view.LightColor=Color3.new(1,1,1);view.LightDirection=Vector3.new(-1,-1,-1);view.Parent=frame
 local world=Instance.new("WorldModel");world.Parent=view
 local camera=Instance.new("Camera");camera.FieldOfView=40;camera.Parent=view;view.CurrentCamera=camera
 local function button(text,x,y,w)
@@ -35,6 +43,7 @@ local current=nil
 local focus,radius=Vector3.zero,10
 local angle,time,accum=0,0,0
 local texOffset=0
+local texReverse=false
 local conn
 local function clear()
  world:ClearAllChildren()
@@ -51,7 +60,7 @@ local function applyTextures()
  if not current then return end
  local d=catalog[current]
  for _,r in ipairs(parts) do
-  local slot=((r.slot-1+texOffset)%#d.textures)+1
+  local slot=(( (texReverse and (#d.textures-r.slot) or (r.slot-1)) +texOffset)%#d.textures)+1
   local id=d.textures[slot]
   local ok,err=pcall(function() r.part.TextureID="rbxassetid://"..id end)
   print("[GALLERY] TEXTURE",current,r.part.Name,id,ok and "assigned" or tostring(err))
@@ -59,7 +68,7 @@ local function applyTextures()
 end
 rateBtn.Activated:Connect(function() rate=rate==60 and 30 or rate==30 and 15 or 60;rateBtn.Text=rate.." Hz" end)
 orbitBtn.Activated:Connect(function() orbit=not orbit;orbitBtn.Text=orbit and "Orbit: ON" or "Orbit: OFF" end)
-texBtn.Activated:Connect(function() if not busy then texOffset+=1;applyTextures() end end)
+texBtn.Activated:Connect(function() if not busy and current then texOffset+=1;if texOffset>=#catalog[current].textures then texOffset=0;texReverse=not texReverse end;applyTextures() end end)
 animateBtn.Activated:Connect(function()
  animate=not animate;animateBtn.Text=animate and "Animate: ON" or "Animate: OFF"
  if not animate then for _,r in ipairs(bones) do r.bone.Transform=CFrame.identity end end
@@ -101,7 +110,7 @@ local function cameraPose()
 end
 local function loadModel(name)
  if busy or closed then return end
- busy=true;clear();current=name;texOffset=0;time=0;accum=0
+ busy=true;clear();current=name;texOffset=0;texReverse=false;time=0;accum=0
  local d=catalog[name];local totalBones,totalFaces=0,0
  local start=os.clock()
  local model=Instance.new("Model");model.Name=name;model.Parent=world
@@ -140,8 +149,12 @@ local function loadModel(name)
  status.Text=("%s | %d/%d meshes | %d bones"):format(name,#parts,#d.meshes,totalBones)
  busy=false
 end
-for i,name in ipairs({"Rinkaku","Seraphim","Astral","Celestial","Stellaris"}) do
- local btn=button(name,(i-1)/5,0,1/5)
+local names={"Rinkaku","Seraphim","Astral","Phoenix","Raven","Butterfly","Crystal Wing","Celestial","Stellaris","Crown","Eclipse","Orbitals","Starfall"}
+for i,name in ipairs(names) do
+ local row=math.floor((i-1)/5)
+ local btn=button(name,((i-1)%5)/5,0,1/5)
+ btn.Position=UDim2.new(((i-1)%5)/5,3,0,38+row*34)
+ btn.TextScaled=true
  btn.Activated:Connect(function() loadModel(name) end)
 end
 local frames,elapsed=0,0
