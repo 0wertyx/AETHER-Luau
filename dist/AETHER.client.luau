@@ -3206,7 +3206,7 @@ end
 local function beginForm(record,stage,now,animate,char)
  local old=record.form
  if old then releaseGesture(old);old.folder:Destroy() end
- local f={stage=stage,start=now,animate=animate,plates={},cells={}}
+ local f={stage=stage,start=now,animate=animate,plates={},cells={},tips={},reveal=0}
  local folder=Instance.new("Folder");folder.Name="AetherKaguneForm";folder.Parent=record.model;f.folder=folder
  record.form=f
  if not record.formCleanup then
@@ -3223,13 +3223,26 @@ local function beginForm(record,stage,now,animate,char)
   end
  end
  if animate then
-  for i=1,24 do f.cells[i]=formPart(folder,"RCCondensation_"..i,true) end
+  for i=1,32 do
+   local p=formPart(folder,"RCCondensation_"..i,i%4~=0)
+   p.Shape=Enum.PartType.Block;f.cells[i]=p
+  end
+  local deepest={}
+  for _,r in ipairs(record.bones) do
+   local part=r.bone:FindFirstAncestorWhichIsA("BasePart")
+   if part and (not deepest[part] or r.depth>deepest[part].depth) then deepest[part]=r end
+  end
+  for _,part in ipairs(record.parts) do
+   local r=deepest[part]
+   if r then table.insert(f.tips,r.bone) end
+  end
   f.joints={}
   for _,m in char:GetDescendants() do
    if m:IsA("Motor6D") then
-    local n=m.Name:gsub(" ","")
-    local side=if n:find("Right",1,true) then 1 elseif n:find("Left",1,true) then -1 else 0
-    local role=if n:find("Shoulder",1,true) then "shoulder" elseif n:find("Elbow",1,true) then "elbow" elseif n:find("Wrist",1,true) then "wrist" else nil
+    local n=m.Name:gsub(" ",""):lower()
+    local limb=m.Part1 and m.Part1.Name:lower() or ""
+    local side=if n:find("right",1,true) or limb:find("right",1,true) then 1 elseif n:find("left",1,true) or limb:find("left",1,true) then -1 else 0
+    local role=if n:find("shoulder",1,true) then "shoulder" elseif n:find("elbow",1,true) then "elbow" elseif n:find("wrist",1,true) then "wrist" elseif n:find("finger",1,true) or n:find("index",1,true) or n:find("thumb",1,true) then "finger" else nil
     if role and side~=0 then table.insert(f.joints,{motor=m,base=m.C0,last=m.C0,role=role,side=side}) end
    end
   end
@@ -3239,27 +3252,38 @@ end
 local function smoothstep(x)
  x=math.clamp(x,0,1);return x*x*(3-2*x)
 end
+-- Separate anticipation, snap, release and settle; independent of asset IDs.
+local function gesturePose(j,t,r6)
+ local lift=smoothstep(t/.15)*(1-smoothstep((t-.36)/.22))
+ local hold=smoothstep((t-.09)/.12)*(1-smoothstep((t-.30)/.12))
+ local snap=smoothstep((t-.245)/.025)*(1-smoothstep((t-.275)/.11))
+ local side=j.side
+ if j.role=="shoulder" then
+  if r6 then return CFrame.Angles(-.98*lift,side*.23*hold,-side*.50*lift) end
+  return CFrame.Angles(-.65*lift,side*.16*hold,-side*.48*lift)
+ elseif j.role=="elbow" then return CFrame.Angles(-1.18*lift-.15*hold,0,0)
+ elseif j.role=="wrist" then return CFrame.Angles(.12*hold-.22*snap,side*.30*hold,side*.16*snap)
+ elseif j.role=="finger" then return CFrame.Angles(-.48*hold+.38*snap,0,0) end
+ return CFrame.identity
+end
 local function formState(record,s,now,allowed,char)
  local stage=stages[s.kaguneStage] or 1
  local f=record.form
  if not f or f.stage~=stage then f=beginForm(record,stage,now,allowed==true and s.kaguneTransform~=false and not s.reduce,char) end
  if s.reduce or s.kaguneTransform==false or not allowed then f.animate=false;releaseGesture(f) end
- local duration=math.clamp((tonumber(s.kaguneTransformMs) or 1700)/1000,.8,3)
- local age=if f.animate then math.max(0,now-f.start)/duration else 1
- local reveal=smoothstep((age-.25)/.75)
+ local duration=math.clamp((tonumber(s.kaguneTransformMs) or 2200)/1000,.8,3)
+ local age=if f.animate then math.clamp((now-f.start)/duration,0,1) else 1
+ local reveal=smoothstep((age-.37)/.51)
+ f.age=age;f.reveal=reveal
  if f.joints then
-  local gesture=smoothstep(age/.18)*(1-smoothstep((age-.26)/.24))
-  local snap=smoothstep((age-.21)/.035)*(1-smoothstep((age-.245)/.10))
-  if age>=.5 then releaseGesture(f)
+  local hum=char:FindFirstChildOfClass("Humanoid")
+  if age>=.58 or s.kaguneGesture==false or (hum and hum.Health<=0) then releaseGesture(f)
   else
+   local r6=hum and hum.RigType==Enum.HumanoidRigType.R6
    for _,j in ipairs(f.joints) do
     local m=j.motor
     if m.Parent and m.C0==j.last then
-     local offset
-     if j.role=="shoulder" then offset=CFrame.Angles(-.9*gesture,0,-j.side*.55*gesture)
-     elseif j.role=="elbow" then offset=CFrame.Angles(-.95*gesture,0,0)
-     else offset=CFrame.Angles(.18*snap,0,j.side*.28*snap) end
-     m.C0=j.base*offset;j.last=m.C0
+     m.C0=j.base*gesturePose(j,age,r6);j.last=m.C0
     end
    end
   end
@@ -3303,21 +3327,33 @@ local function formPaint(record,f,reveal,age,body,head,s,now)
   if age>=1 or s.reduce or s.kaguneFx==false then
    for _,p in ipairs(f.cells) do p:Destroy() end;table.clear(f.cells)
   else
-   local converge=smoothstep((age-.06)/.67)
-   local alpha=math.sin(math.pi*math.clamp(age,0,1))
+   local root=base:PointToWorldSpace(Vector3.new(0,-.48,.65)*unit)
    for i,p in ipairs(f.cells) do
-    local angle=i*2.399963+age*5
-    local radius=(1.6+.8*(i%4)/3)*(1-converge)+.10
-    local y=((i%7)-3)*.37*(1-converge)
-    local point=base:PointToWorldSpace(Vector3.new(math.cos(angle)*radius,y,.58+math.sin(angle)*radius))
-    local size=(.055+.025*(i%3))*unit*(.8+.5*alpha)
-    p.Size=Vector3.new(size,size,size);p.CFrame=CFrame.new(point)
-    p.Color=if i%3==0 then tint:Lerp(Color3.new(1,1,1),.5) else tint
-    p.Transparency=1-alpha*.94
+    local delay=(i%8)*.013
+    local t=math.clamp((age-.27-delay)/.62,0,1)
+    local gather=smoothstep(t/.36)
+    local spread=smoothstep((t-.36)/.64)
+    local angle=i*2.399963+t*3.8
+    local radius=(.5+(i%5)*.15)*unit*(1-gather)
+    local incoming=root+base:VectorToWorldSpace(Vector3.new(math.cos(angle)*radius,math.sin(angle)*radius,.3*unit))
+    local tip=#f.tips>0 and f.tips[(i-1)%#f.tips+1]
+    local goal=if tip and tip.Parent then tip.TransformedWorldCFrame.Position else root+base:VectorToWorldSpace(Vector3.new(math.cos(angle)*1.4,math.sin(angle)*1.3,1.2)*unit)
+    local point=incoming:Lerp(goal,spread*.92)
+    local direction=goal-point
+    local opacity=math.sin(math.pi*t)*smoothstep((age-.27-delay)/.06)
+    local size=(.035+.015*(i%3))*unit
+    p.Size=Vector3.new(size,size,size*(1.8+spread*3.5))
+    p.CFrame=if direction.Magnitude>.001 then CFrame.lookAt(point,goal) else CFrame.new(point)
+    p.Color=if i%4==0 then b elseif i%3==0 then tint:Lerp(Color3.new(1,1,1),.42) else tint
+    p.Transparency=1-opacity*.95
    end
   end
  end
- for _,p in ipairs(record.parts) do p.Transparency=1-reveal end
+ for i,p in ipairs(record.parts) do
+  local delay=(i-1)%4*.045
+  local visible=smoothstep((age-.37-delay)/.44)
+  p.Transparency=1-visible
+ end
 end
 
 local function rcAmount(value,default,max)
@@ -3367,6 +3403,12 @@ local function rcStep(record,s,now,move,still,allowed,char)
   if record.rc then record.rc.folder:Destroy();record.rc=nil end
   return
  end
+ local f=record.form
+ local visible=if f then f.reveal else 1
+ if visible<.10 then
+  if record.rc then record.rc.folder:Destroy();record.rc=nil end
+  return
+ end
  local rc=record.rc or rcCreate(record,now)
  for _,tip in ipairs(rc.tips) do
   local cf=if tip.bone then tip.bone.TransformedWorldCFrame else tip.part.CFrame
@@ -3375,7 +3417,7 @@ local function rcStep(record,s,now,move,still,allowed,char)
  end
  if now<rc.nextPaint then return end
  rc.nextPaint=now+.05
- local density=rcAmount(s.kaguneFxRate,80,150)
+ local density=rcAmount(s.kaguneFxRate,80,150)*visible
  local glow=rcAmount(s.kaguneFxGlow,75,100)
  local trailPower=rcAmount(s.kaguneFxTrail,70,100)
  local hum=char:FindFirstChildOfClass("Humanoid")
@@ -3391,13 +3433,13 @@ local function rcStep(record,s,now,move,still,allowed,char)
   rc.highlight.FillColor=a;rc.highlight.OutlineColor=a
  end
  local flash=if s.kaguneFxBurst~=false then math.max(0,1-(now-rc.started)/.4) else 0
- rc.highlight.Enabled=glow>0
+ rc.highlight.Enabled=glow>0 and visible>.25
  rc.highlight.FillTransparency=1-math.clamp(glow*(.12*pulse+.3*flash),0,.55)
  rc.highlight.OutlineTransparency=1-math.clamp(glow*(.35*pulse+.3*flash),0,.75)
  for _,tip in ipairs(rc.tips) do
   tip.sparks.Enabled=density>0;tip.sparks.Rate=math.min(20,11*density*boost)
   tip.smoke.Enabled=density>0;tip.smoke.Rate=math.min(5,2*density*boost)
-  tip.trail.Enabled=trailPower>0;tip.trail.Lifetime=.06+.12*trailPower*boost
+  tip.trail.Enabled=trailPower>0 and visible>.35;tip.trail.Lifetime=.06+.12*trailPower*boost
   tip.trail.WidthScale=NumberSequence.new(.35+.28*trailPower,0)
   if not rc.burstDone and s.kaguneFxBurst~=false and density>0 then
    tip.sparks:Emit(math.floor(12*density));tip.smoke:Emit(math.floor(5*density))
@@ -3418,7 +3460,7 @@ function M.step(record,char,body,head,s,time,walk,allowKaguneFx)
  local form,reveal,age
  if def.kind=="kagune" then
   form,reveal,age=formState(record,s,now,allowKaguneFx,char)
-  factor*=({1,1.12,1.26,1.43})[form.stage]*(.28+.72*reveal)
+  factor*=({1,1.12,1.26,1.43})[form.stage]
  end
  local scale=math.clamp(def.width/record.width0*factor,.05,20)
  if (not record.lastScale or math.abs(record.lastScale-scale)>.0005) and (not record.scaleAt or now-record.scaleAt>=1/30 or not form or reveal==1) then
@@ -3482,7 +3524,10 @@ function M.step(record,char,body,head,s,time,walk,allowKaguneFx)
     local q=phase+r.tail*1.37-r.seg*.58
     local stage=if form then form.stage else 1
     local amp=(.025+r.seg*.013)*(1+move*.48)*motion*(1+(stage-1)*.24)
-    tf=CFrame.Angles(math.sin(q)*amp,math.cos(q+r.tail)*amp*.72,math.sin(q*2)*amp*.23)
+    local unfold=if form then smoothstep((age-.37-(r.tail%4)*.025-math.min(r.seg*.012,.12))/.37) else 1
+    local curl=(1-unfold)*math.min(.65,.17+r.seg*.065)
+    local settle=if form and age>.65 and age<1 then math.sin((age-.65)*math.pi*7)*(.09*(1-age)) else 0
+    tf=CFrame.Angles(curl+math.sin(q)*amp*unfold+settle,math.cos(q+r.tail)*amp*.72*unfold,math.sin(q*2)*amp*.23*unfold)
    elseif halo then
     local index=r.ring or r.depth
     local q=phase+index*1.35
@@ -7536,7 +7581,7 @@ end
 toggle("Character","walkAnimation","Custom walking animation",false);choice("Character","motionPlayback","Animation playback","Local",{"Local","Replicated"});choice("Character","walkStyle","Walking style","Natural",{"Natural","Heroic","Floating","Bouncy","Glide","Ethereal","Toy","Robot","Ninja","Bubbly","Stylish","Mage","Levitation","Oldschool","Vampire","Astronaut","Zombie","Cartoony",
  "Angel Glide","Bat Swoop","Mermaid Drift","Serpent Slither","Cartwheel Flow","Rubberhose","Dream Sleep","Plushie","Cat Paws","Shy Kawaii","Gymnast","Skip Hop","Reindeer Prance","Fighter","Harpy Glide","Godly Aura","Wavy Expressive","Retro Zombie","Tsundere","Doll Walk","Skater","Little Duck","Floating Head","Dark Aura","Anime Hero","Headless Float"});range("Character","walkIntensity","Walking intensity %",65,0,100);text("Character","motionStudioConfig","Motion Studio configuration","",2048);toggle("Character","aura","Aura particles",false);toggle("Character","trail","Motion trail",false);range("Character","auraRate","Emission / second",12,1,45);range("Character","trailLife","Trail lifetime (ms)",400,80,1300);color("Character","auraColor","Aura color","C4A3FF")
 toggle("Wings","wings","Show wings",false);choice("Wings","wingStyle","Silhouette","Seraphim",{"Seraphim","Blade","Astral","Phoenix","Raven","Butterfly","Celestial","Frost","Petal","Royal","Burnt Fallen","Knife Wing","Crystal Wing","Star Wings","Kagune"});range("Wings","wingSpan","Span %",100,50,175);range("Wings","wingSweep","Sweep (degrees)",24,-25,65);range("Wings","wingBeat","Flap speed %",90,0,200);color("Wings","wingColor","Feather color","B49BFF");toggle("Wings","wingRainbow","Prismatic feathers",false);choice("Wings","wingDetail","Feather detail","High",{"Balanced","High","Ultra"});toggle("Wings","wingWalk","Walking wing reaction",true);toggle("Wings","sketchColors","Original sketch palette",true);range("Wings","sketchGlow","Wing neon glow %",80,0,100);range("Wings","sketchMotion","Floating motion %",70,0,150);toggle("Wings","redDiamond","Red rotating diamond",false);toggle("Wings","blueDiamond","Blue rotating diamond",false);range("Wings","diamondSpeed","Diamond rotation %",100,0,200);range("Wings","diamondSize","Diamond size %",100,50,175);toggle("Wings","diamondEcho","Diamond rotation echoes",true)
-choice("Kagune FX","kaguneStage","Kagune stage","Rinkaku",{"Rinkaku","Half Kakuja","Full Kakuja","Post Dragon"});toggle("Kagune FX","kaguneTransform","Activation gesture and RC formation",true);range("Kagune FX","kaguneTransformMs","Transformation duration (ms)",1700,800,3000)
+choice("Kagune FX","kaguneStage","Kagune stage","Rinkaku",{"Rinkaku","Half Kakuja","Full Kakuja","Post Dragon"});toggle("Kagune FX","kaguneTransform","Activation gesture and RC formation",true);range("Kagune FX","kaguneTransformMs","Transformation duration (ms)",2200,800,3000);toggle("Kagune FX","kaguneGesture","Finger crack gesture",true)
 toggle("Kagune FX","kaguneFx","RC anime effects",true);color("Kagune FX","kaguneFxA","RC energy color","FF254D");color("Kagune FX","kaguneFxB","RC mist color","20020B");range("Kagune FX","kaguneFxRate","RC particle density %",80,0,150);range("Kagune FX","kaguneFxGlow","RC glow intensity %",75,0,100);range("Kagune FX","kaguneFxTrail","RC trail intensity %",70,0,100);toggle("Kagune FX","kaguneFxPulse","RC energy pulse",true);toggle("Kagune FX","kaguneFxBurst","RC activation burst",true)
 toggle("Halos","halo","Show halo",false);choice("Halos","haloStyle","Orbit form","Ring",{"Ring","Classic Ring","Binary","Crown","Aether Crown","Spiral","Starfall","Lunar","Orbitals","Prism","Eclipse","Comet","Hexagon","Octagon","Star","Double Diamond","Void","Celestial","Stellaris","Cosmic","Cluster Halo","Fallen Fragments","Manji (卍)"});range("Halos","haloRadius","Radius %",88,45,175);range("Halos","haloHeight","Height above head %",105,55,220);range("Halos","haloSpin","Orbit speed %",75,0,200);color("Halos","haloColor","Halo color","FFB4D6");toggle("Halos","haloRainbow","Prismatic halo",false);choice("Halos","haloDetail","Halo geometry detail","High",{"Balanced","High","Ultra"});toggle("Halos","haloWalk","Walking halo reaction",true);range("Halos","haloGlow","Halo glow %",75,0,100)
 -- Old layered halo settings are retired; migration below reads supported styles.
