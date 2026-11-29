@@ -954,7 +954,7 @@ function E.render(a,tab,ui)
    for _,k in {"inputOverlay","inputMouse","inputX","inputY","inputScale","inputOpacity"} do ui:control(k) end
    ui:colorPicker("inputColor")
   elseif tab=="Reticle" then
-   for _,k in {"cross","crossScale","crossAlpha","lockReticle","reticleSize","reticleStroke","reticleRainbow","reticleMotion","reticleSpeed","reticleNeon","reticleGlow","reticleGlowRadius","reticleGlowPulse"} do ui:control(k) end
+   for _,k in {"cross","crossScale","crossAlpha","lockReticle","reticleAlways","reticleSize","reticleStroke","reticleRainbow","reticleMotion","reticleSpeed","reticleNeon","reticleGlow","reticleGlowRadius","reticleGlowPulse"} do ui:control(k) end
    ui:colorPicker("reticleColor")
   elseif tab=="Keybinds" then
    for _,k in {"keybindWidget","keybindCustom","keybindX","keybindY"} do ui:control(k) end
