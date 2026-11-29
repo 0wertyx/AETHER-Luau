@@ -724,6 +724,7 @@ local function visualsHub(a,kind,ui)
    if kind=="Halos" then
     if item.classic then
      ed:colorPicker("haloColor")
+     ed:note("Solid 3D band · radial width and vertical depth · head-relative position.",42)
      for _,k in {"haloRadius","haloHeight","haloSpin","haloRainbow","haloDetail","haloWalk","haloGlow"} do ed:control(k) end
     else
      local k=item.key;ed:colorPicker(k.."Color");ed:colorPicker(k.."Secondary")

@@ -31,6 +31,18 @@ local function segment(p,a,b,thick)
  if p.Size~=size then p.Size=size end
  p.CFrame=CFrame.lookAt((a+b)*.5,b)
 end
+-- Solid halo band: the cross section has independent radial width and vertical
+-- depth. Overlap joins slightly rather than leaving a gap between chords.
+local function haloBeam(p,a,b,up,width,depth,overlap)
+ local delta=b-a
+ local length=delta.Magnitude
+ if length<.001 then p.Transparency=1;return end
+ local direction=delta/length
+ if math.abs(direction:Dot(up))>.96 then up=if math.abs(direction.Y)<.96 then Vector3.yAxis else Vector3.xAxis end
+ local size=Vector3.new(width,depth,length+math.max(.002,overlap or width*.35))
+ if p.Size~=size then p.Size=size end
+ p.CFrame=CFrame.lookAt((a+b)*.5,b,up)
+end
 -- Each path is traced from one half of the supplied drawing in image coordinates.
 -- Mirror the path around the centre seam, retaining gaps and internal facet lines.
 -- All geometry is cosmetic only: anchored, noncolliding and nonqueryable.
@@ -82,11 +94,14 @@ local function config(detail)
  else return 11,7,36,24 end
 end
 -- Original outlined geometry, independently layered over the legacy halo.
-local function haloV2Paths(index,count)
+local function haloV2Paths(index,count,detail)
+ local density=if detail=="Balanced" then .75 elseif detail=="Ultra" then 1.25 else 1
  local paths={}
- local function ring(x,z,r,y,segments)
+ local function ring(x,z,r,y,segments,width)
   local pts={}
+  segments=math.max(10,math.floor(segments*density))
   for i=0,segments do local t=i/segments*math.pi*2;pts[#pts+1]=Vector3.new(x+math.cos(t)*r,y,z+math.sin(t)*r) end
+  pts.bandWidth=width or .115
   paths[#paths+1]=pts
  end
  local function triangle(x,z,r,rot,y)
@@ -102,20 +117,20 @@ local function haloV2Paths(index,count)
    triangle(math.cos(t)*r,math.sin(t)*r,size,t+math.pi*.4,if index==6 then (n%3-1)*.16 else 0)
   end
  elseif index==2 or index==3 then
-  ring(0,0,1.02,0,32);ring(0,0,.78,0,32)
-  if index==3 then ring(0,0,.84,.28,28);ring(0,0,.65,.28,28) end
+  ring(0,0,.90,0,48,.25)
+  if index==3 then ring(0,0,.745,.28,40,.19) end
  elseif index==4 or index==5 then
   local n=if index==5 then count-1 else count
-  if index==5 then ring(0,0,.29,0,16);ring(0,0,.19,0,16) end
+  if index==5 then ring(0,0,.24,0,20,.10) end
   for j=1,n do
    local t=(j-1)/n*math.pi*2
    local orbit=if index==5 then .68 else .96
    local x,z=math.cos(t)*orbit,math.sin(t)*orbit
    local y=if index==4 then math.sin(t*2)*.13 else 0
-   ring(x,z,.30,y,16);ring(x,z,.20,y,16)
+   ring(x,z,.25,y,20,.10)
   end
  else
-  ring(0,0,1,0,32)
+  ring(0,0,1,0,40,.15)
   for n=1,count do
    local t=(n-1)/count*math.pi*2;local delta=math.pi/count
    paths[#paths+1]={Vector3.new(math.cos(t-delta),0,math.sin(t-delta)),Vector3.new(math.cos(t)*1.10,.45,math.sin(t)*1.10),Vector3.new(math.cos(t+delta),0,math.sin(t+delta))}
@@ -232,6 +247,7 @@ function A:bind(char,body,head,s)
    end
   end
   local ornaments=if hdetail=="Ultra" then 16 elseif hdetail=="Balanced" then 8 else 12
+  if is(s.haloStyle,"Ring","Double Ring","Binary","Orbitals","Eclipse","Prism") then ornaments=0 end
   for i=1,ornaments do
    local style=s.haloStyle
    local p=self:add(part(self.root,"HaloGem",Vector3.one,if is(style,"Starfall","Lotus","Comet") then Enum.PartType.Ball else Enum.PartType.Block,true))
@@ -242,14 +258,14 @@ function A:bind(char,body,head,s)
   local k="haloV2"..index
   if s[k.."Enabled"] then
    local layer={index=index,paths={},vertical=0,horizontal=0}
-   for _,points in haloV2Paths(index,s[k.."Count"]) do
-    for _,p in points do
+   for _,points in haloV2Paths(index,s[k.."Count"],hdetail) do
+    for _,p in ipairs(points) do
      layer.vertical=math.max(layer.vertical,math.abs(p.Y))
      layer.horizontal=math.max(layer.horizontal,Vector2.new(p.X,p.Z).Magnitude)
     end
     local edges={}
     for i=1,#points-1 do edges[i]=self:add(part(self.root,"HaloV2Outline",Vector3.one,Enum.PartType.Block,true)) end
-    table.insert(layer.paths,{points=points,edges=edges})
+    table.insert(layer.paths,{points=points,edges=edges,width=points.bandWidth or .115})
    end
    table.insert(self.haloV2,layer)
   end
@@ -453,42 +469,53 @@ function A:step(char,s,t)
   f.p.Size=Vector3.new(.09,.09,.09)*scale
   submit(f.p,a*CFrame.new(f.side*(.38+v*1.65)*scale,(-.19+v*.3)*scale,.42*scale))
  end
- local haloY=s.haloHeight/100+.07
-  +math.sin(time*1.8)*.045
-  +bob*.11
+ -- Keep the mount above the head even when a custom animation tilts the rig.
+ local look=head.CFrame.LookVector
+ local flat=Vector3.new(look.X,0,look.Z)
+ if flat.Magnitude<.01 then flat=Vector3.new(body.CFrame.LookVector.X,0,body.CFrame.LookVector.Z) end
+ if flat.Magnitude<.01 then flat=Vector3.new(0,0,-1) end
+ local haloMount=CFrame.lookAt(head.Position,head.Position+flat.Unit,Vector3.yAxis)
+ local hRadius=s.haloRadius/100
+ local legacyTilt=if is(s.haloStyle,"Orbitals","Prism","Eclipse") then .97 elseif s.haloStyle=="Lunar" then .44 elseif s.haloStyle=="Spiral" then .46 else .25 end
+ local legacyExtent=hRadius*(math.sin(legacyTilt)+.15)+.20
+ if is(s.haloStyle,"Crown","Thorns","Starfall") then legacyExtent+=.25 end
+ local haloY=math.max(s.haloHeight/100+.07,head.Size.Y*.5+.12+legacyExtent)
+  +math.sin(time*1.8)*.025+bob*.07
  local stackTop=head.Size.Y*.5+.12
- if s.halo then stackTop=math.max(stackTop,haloY+1.4*s.haloRadius/100+.55) end
+ if s.halo then stackTop=math.max(stackTop,haloY+legacyExtent) end
  for _,layer in self.haloV2 do
   local k="haloV2"..layer.index
   local radius=s[k.."Radius"]/100
   local phase=time*s[k.."Spin"]*.012
   local tilt=math.rad(s[k.."Tilt"])
-  local extent=radius*(layer.vertical+layer.horizontal*math.abs(math.sin(tilt)))+.045*s[k.."Thickness"]/100
-  local height=math.max(s[k.."Height"]/100+math.sin(time*1.8)*.035,stackTop+.12+extent)
+  local thickness=s[k.."Thickness"]/100
+  local extent=radius*(layer.vertical+layer.horizontal*math.abs(math.sin(tilt))+.16*thickness)
+  local height=math.max(s[k.."Height"]/100+math.sin(time*1.8)*.025,stackTop+.06+extent)
   stackTop=height+extent
-  local basis=head.CFrame*CFrame.new(0,height,0)*CFrame.Angles(tilt,phase,0)
+  local basis=haloMount*CFrame.new(0,height,0)*CFrame.Angles(tilt,phase,0)
   local primary,secondary=U.hex(s[k.."Color"]),U.hex(s[k.."Secondary"])
   local opacity=s[k.."Opacity"]/100
   local glow=s[k.."Glow"]/100
-  local thick=.045*s[k.."Thickness"]/100
   for j,path in layer.paths do
    local col=primary:Lerp(secondary,(j-1)/math.max(1,#layer.paths-1))
+   local width=math.max(.025,path.width*radius*thickness)
+   local depth=math.max(.025,.13*radius*thickness)
+   local material=if glow>.15 then Enum.Material.Neon else Enum.Material.SmoothPlastic
+   local color=if glow>.15 then col:Lerp(Color3.new(1,1,1),glow*.12) else col
    for i,edge in path.edges do
     local x=basis:PointToWorldSpace(path.points[i]*radius)
     local y=basis:PointToWorldSpace(path.points[i+1]*radius)
-    segment(edge,x,y,thick)
-    edge.Color=col
-    edge.Transparency=1-opacity
-    edge.Material=if glow>.15 then Enum.Material.Neon else Enum.Material.SmoothPlastic
-    if glow>.15 then edge.Color=col:Lerp(Color3.new(1,1,1),glow*.23) end
+    haloBeam(edge,x,y,basis.UpVector,width,depth,width*.55)
+    if edge.Color~=color then edge.Color=color end
+    if edge.Transparency~=1-opacity then edge.Transparency=1-opacity end
+    if edge.Material~=material then edge.Material=material end
    end
   end
  end
- local hRadius=s.haloRadius/100
  for _,g in self.geoHalos do
   local spin=time*s.haloSpin*.012*(if g.ring==2 then -1 else 1)
   local r=hRadius*(if g.ring==2 then .65 else 1)
-  local basis=head.CFrame*CFrame.new(0,haloY+(g.ring-1)*.12,0)*CFrame.Angles(.12+math.sin(time*.7)*.12,spin+(g.ring-1)*math.pi/4,0)
+  local basis=haloMount*CFrame.new(0,haloY+(g.ring-1)*.18,0)*CFrame.Angles(.12+math.sin(time*.7)*.12,spin+(g.ring-1)*math.pi/4,0)
   local function point(i)
    local angle=i/g.sides*math.pi*2
    if s.haloStyle=="Infinity" then return basis:PointToWorldSpace(Vector3.new(math.sin(angle)*r*1.2,math.sin(angle*2)*.10,math.sin(angle*2)*r*.55)) end
@@ -496,14 +523,17 @@ function A:step(char,s,t)
    return basis:PointToWorldSpace(Vector3.new(p.X,0,p.Y))
   end
   local previous=point(0)
-  for i,p in g.edges do local nextPoint=point(i);segment(p,previous,nextPoint,.075);previous=nextPoint end
+  for i,p in g.edges do
+   local nextPoint=point(i)
+   haloBeam(p,previous,nextPoint,basis.UpVector,.16*hRadius,.14*hRadius,.10*hRadius)
+   p.Transparency=0;previous=nextPoint
+  end
  end
  for _,b in self.beads do
   local style=s.haloStyle
   local ring=b.ring
   local t0=(b.index-1)/b.count*math.pi*2
   local spin=time*s.haloSpin*.012*(if ring==2 then -1 else 1)
-  local a=t0+spin
   local r=hRadius*(if ring==1 then 1 elseif style=="Orbitals" then 1.18 else .72)
   local tilt=if style=="Orbitals" then (if ring==2 then .97 else -.19)
    elseif style=="Lunar" then -.44
@@ -511,15 +541,18 @@ function A:step(char,s,t)
    elseif style=="Eclipse" then (if ring==2 then -.62 else .45)
    elseif style=="Prism" then (if ring==2 then .65 else -.35)
    else (if ring==2 then -.17 else .07)
-  local rise=if style=="Spiral" then t0/math.pi*.23
-   elseif style=="Comet" then math.sin(t0*2)*.15
-   else 0
-  local ringBasis=head.CFrame*CFrame.new(0,haloY,0)
-   *CFrame.Angles(tilt+haloWalk*math.sin(self.phase)*.11,0,0)
-   *CFrame.Angles(0,a,0)*CFrame.new(0,rise,r)
+  local ringBasis=haloMount*CFrame.new(0,haloY+(if ring==2 then .10 else 0),0)
+   *CFrame.Angles(tilt+haloWalk*math.sin(self.phase)*.11,spin,0)
+  local function point(theta)
+   local rise=if style=="Spiral" then theta/math.pi*.23 elseif style=="Comet" then math.sin(theta*2)*.15 else 0
+   return ringBasis:PointToWorldSpace(Vector3.new(math.sin(theta)*r,rise,math.cos(theta)*r))
+  end
   local crown=is(style,"Crown","Thorns","Starfall") and b.index%4==0 and ring==1
-  b.p.Size=Vector3.new(2*r*math.sin(math.pi/b.count)*1.025,if crown then .22 else .077,if ring==2 then .055 else .10)
-  submit(b.p,ringBasis)
+  local width=(if ring==2 then .145 else .23)*hRadius
+  local depth=(if crown then .28 elseif ring==2 then .12 else .16)*hRadius
+  local overlap=width*math.tan(math.pi/b.count)+.003
+  haloBeam(b.p,point(t0),point(t0+math.pi*2/b.count),ringBasis.UpVector,width,depth,overlap)
+  b.p.Transparency=0
  end
  for _,o in self.ornaments do
   local style=s.haloStyle
@@ -538,7 +571,7 @@ function A:step(char,s,t)
    size=Vector3.new(.17,.25,.1)
   else size=Vector3.new(.15,.16,.15) end
   o.p.Size=size
-  local basis=head.CFrame*CFrame.new(0,haloY,0)*CFrame.Angles(.1,0,0)
+  local basis=haloMount*CFrame.new(0,haloY,0)*CFrame.Angles(.1,0,0)
    *CFrame.Angles(0,a,0)*CFrame.new(0,height,radius)
    *CFrame.Angles(if style=="Lotus" then .66 else 0,0,a)
   submit(o.p,basis)
@@ -566,7 +599,7 @@ function A:step(char,s,t)
   end
   for _,b in self.beads do
    b.p.Color=if s.haloRainbow then Color3.fromHSV((time*.1+b.index/b.count+(.23*(b.ring-1)))%1,.58,1)
-    else haloColor:Lerp(accent,if b.ring==2 then .46 else .12)
+    else (if b.ring==2 then haloColor:Lerp(accent,.28) else haloColor)
   end
   for _,o in self.ornaments do
    o.p.Color=if s.haloRainbow then Color3.fromHSV((time*.1+o.index/o.count)%1,.5,1)
