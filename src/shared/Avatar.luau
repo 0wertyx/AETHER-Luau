@@ -34,6 +34,7 @@ function A:clear()
  if self.meshHalo and self.meshHalo.release then self.meshHalo.release() end
  if self.scope then self.scope:clear();self.scope=nil end
  self.root=nil;self.highlight=nil;self.emitter=nil;self.trail=nil;self.light=nil;self.neonEnergy=0;self.neonHP=nil
+ self.manjiHalo=nil
  self.meshWing=nil;self.meshHalo=nil;self.meshWingTemplate=nil;self.meshHaloTemplate=nil;self.meshStatus=nil
  self.key="";self.char=nil;self.lastAt=nil;self.walk=0;self.phase=0;self.glowKey=nil;self.bindSettings=nil;self.bindBody=nil;self.bindHead=nil;self.settings=nil
  table.clear(self.parts);table.clear(self.frames);table.clear(self.diamonds);table.clear(self.diamondTime)
@@ -71,6 +72,10 @@ function A:bind(char,body,head,s)
   return mesh
  end
  self.meshWing=attachMesh(wd,wt);self.meshHalo=attachMesh(hd,ht)
+ if s.halo and s.haloStyle=="Manji (卍)" then
+  self.manjiHalo={}
+  for i=1,8 do self.manjiHalo[i]=self:add(part(self.root,"HaloManji"..i,Vector3.new(.04,.04,.04),Enum.PartType.Block,true)) end
+ end
  if s.neon then self.highlight=U.new("Highlight",{Name="Neon",Adornee=char,DepthMode=Enum.HighlightDepthMode.Occluded},self.root) end
  if not self.preview and (s.neon or s.aura or s.trail) then
   local a=self.scope:add(U.new("Attachment",{Name="AetherEmitter",Position=Vector3.new(0,.5,.5)},body))
@@ -112,6 +117,22 @@ function A:step(char,s,t)
  if s.reduce then walk=0 end
  if self.meshWing then Meshes.step(self.meshWing,char,body,head,s,time,walk) end
  if self.meshHalo then Meshes.step(self.meshHalo,char,body,head,s,time,walk) end
+ if self.manjiHalo then
+  local radius=.85*(s.haloRadius or 88)/88
+  local y=math.max(head.Size.Y*.5+.35,(s.haloHeight or 105)/100)
+  local spin=if s.reduce then 0 else time*(s.haloSpin or 75)/75*.65
+  local bob=if s.reduce or s.haloWalk==false then 0 else math.sin(self.phase)*walk*.07
+  local basis=CFrame.new(head.Position+Vector3.new(0,y+bob,0))*CFrame.Angles(0,spin,0)
+  local color=if s.haloRainbow and not s.reduce then Color3.fromHSV((time*.12)%1,.55,1) else U.hex(s.haloColor)
+  local function point(x,z) return basis:PointToWorldSpace(Vector3.new(x*radius,0,z*radius)) end
+  local thickness=(if s.haloDetail=="Ultra" then .085 elseif s.haloDetail=="Balanced" then .07 else .078)*radius
+  for i,arm in {{0,-1,-1,-1},{1,0,1,-1},{0,1,1,1},{-1,0,-1,1}} do
+   local p1,p2=self.manjiHalo[i*2-1],self.manjiHalo[i*2]
+   segment(p1,point(0,0),point(arm[1],arm[2]),thickness)
+   segment(p2,point(arm[1],arm[2]),point(arm[3],arm[4]),thickness)
+   p1.Color=color;p2.Color=color
+  end
+ end
  -- Red above the raised hand, blue below the opposite hand. Independent timers
  -- preserve opposite rotation and allow either effect to be toggled on its own.
  for index,key in {"redDiamond","blueDiamond"} do
