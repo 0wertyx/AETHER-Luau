@@ -310,7 +310,8 @@ function V:throughFade(q,s,dt,focus)
   for _,e in pairs(q.faded) do e.target=0 end
   local count=0
   local function mark(part,amount)
-   if count>=48 or not part:IsA("BasePart") or part:IsA("Terrain") or not part.CanCollide or part.Transparency>=.98 or throughCharacterPart(part) then return end
+   -- Camera occlusion is visual: non-solid but visible geometry can also obscure the view.
+   if count>=48 or not part:IsA("BasePart") or part:IsA("Terrain") or part.Transparency>=.98 or throughCharacterPart(part) then return end
    local e=q.faded[part]
    if not e then
     local v=part.LocalTransparencyModifier
@@ -373,8 +374,8 @@ function V:throughStep(s,hum,menu,dt)
   if camera.CameraType~=Enum.CameraType.Custom or camera.CameraSubject~=hum then return false end
   local near=OverlapParams.new()
   near.FilterType=Enum.RaycastFilterType.Exclude
-  near.MaxParts=32
-  near.RespectCanCollide=true
+  near.MaxParts=64
+  near.RespectCanCollide=false
   q={camera=camera,hum=hum,kind=camera.CameraType,subject=camera.CameraSubject,fov=camera.FieldOfView,
    yaw=math.atan2(-look.X,-look.Z),pitch=math.asin(math.clamp(look.Y,-1,1)),
    distance=math.clamp(distance,minZoom,maxZoom),offset=offset,
