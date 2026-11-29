@@ -94,11 +94,28 @@ function Store:saveDevice()
  self.status="Config V2 · saved and verified"
  return true
 end
+function Store:syncVisualProfile()
+ local b=self.app.bank;local n=self.activeVisualProfile
+ if not n or n~=b.configMeta.autoLoad or not b.profiles[n] then return end
+ S.copyVisualSettings(self.app.s,b.profiles[n])
+ b.profileBinds[n]=b.profileBinds[n] or {}
+ S.copyVisualBinds(b.keybinds,b.profileBinds[n])
+ b.configMeta.visualAutoload=true
+end
 function Store:applyBank(bank)
  local selected=bank.configMeta and bank.configMeta.autoLoad
+ self.activeVisualProfile=nil
  if selected and selected~="" and bank.profiles[selected] then
+  -- Upgrade older banks once: keep the latest live cosmetics, not stale snapshots.
+  if not bank.configMeta.visualAutoload then
+   S.copyVisualSettings(bank.settings,bank.profiles[selected])
+   bank.profileBinds[selected]=bank.profileBinds[selected] or S.copy(bank.keybinds)
+   S.copyVisualBinds(bank.keybinds,bank.profileBinds[selected])
+   bank.configMeta.visualAutoload=true
+  end
   bank.settings=S.copy(bank.profiles[selected])
   if bank.profileBinds[selected] then bank.keybinds=S.copy(bank.profileBinds[selected]) end
+  self.activeVisualProfile=selected
   self.app.configSelection=selected;self.app.configName=selected
  end
  self.app:restore(bank)
@@ -107,6 +124,7 @@ function Store:selectAutoLoad(name)
  local b=S.copy(self.app.bank)
  assert(name=="" or b.profiles[name],"Select a saved profile")
  b.configMeta.autoLoad=name
+ b.configMeta.visualAutoload=true
  self.app:library(b)
  return self:save()
 end
@@ -119,22 +137,24 @@ function Store:profile(op,n,newName)
  if op~="create" then assert(n and b.profiles[n],"Select a saved profile") end
  if op=="load" then
   if b.profileBinds[n] then b.keybinds=S.copy(b.profileBinds[n]) end
-  b.settings=S.copy(b.profiles[n]);a:restore(b);a:dirty()
+  b.settings=S.copy(b.profiles[n]);self.activeVisualProfile=n;a:restore(b);a:dirty()
  elseif op=="update" or op=="create" then
   local target=if op=="create" then newName else n
   if op=="create" then local count=0;for _ in b.profiles do count+=1 end;assert(count<40,"Profile limit reached") end
-  b.profiles[target]=S.copy(a.s);b.profileBinds[target]=S.copy(b.keybinds);a:library(b);n=target
+  b.profiles[target]=S.copy(a.s);b.profileBinds[target]=S.copy(b.keybinds);self.activeVisualProfile=target;a:library(b);n=target
  elseif op=="rename" or op=="duplicate" then
   if op=="duplicate" then local count=0;for _ in b.profiles do count+=1 end;assert(count<40,"Profile limit reached") end
   b.profiles[newName]=S.copy(b.profiles[n]);b.profileBinds[newName]=S.copy(b.profileBinds[n] or b.keybinds)
   if op=="rename" then
    b.profiles[n]=nil;b.profileBinds[n]=nil
    if b.configMeta.autoLoad==n then b.configMeta.autoLoad=newName end
+   if self.activeVisualProfile==n then self.activeVisualProfile=newName end
   end
   a:library(b);n=newName
  elseif op=="delete" then
   b.profiles[n]=nil;b.profileBinds[n]=nil
   if b.configMeta.autoLoad==n then b.configMeta.autoLoad="" end
+  if self.activeVisualProfile==n then self.activeVisualProfile=nil end
   a:library(b);n=nil
  else error("Unknown profile operation") end
  a.configSelection=n;a.configName=n or ""
@@ -179,6 +199,7 @@ function Store:cacheBank()
  return false
 end
 function Store:edit()
+ self:syncVisualProfile()
  self.serial+=1;self.dirty=true;self.lastEdit=os.clock();self.dirtySince=self.dirtySince or self.lastEdit
  if not self.device then self:cacheBank() end
 end
@@ -201,6 +222,7 @@ function Store:read(force)
  self.status="No saved session bank";return false
 end
 function Store:save()
+ self:syncVisualProfile()
  if self.device then return self:saveDevice() end
  if not self.ready then if self:cacheBank() then self.dirty=false;self.dirtySince=nil;self.status="Saved for this game session";return true end;return false end
  local data=Http:JSONEncode(self.app.bank);if #data>110000 then self.status="Bank exceeds 110 KB · remove or export assets";return false end;self.lastWrite=os.clock();return self:request("write",data,false)

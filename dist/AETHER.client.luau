@@ -2317,6 +2317,29 @@ local quickSwitches={
  ["CONSECUTIVE TOUCH / BETA"]={function(v) return v.repeatTouch.enabled end,function(v) v:toggleRepeatTouch() end,"Repeat touch test"},
  ["AUTO TILT / BETA"]={function(v) return v.auto end,function(v) v:toggleAuto() end},
 }
+-- Visual keybinds resolve without building the Quick Menu.
+function UI:visualBind(id)
+ local kind,style=id:match("^visual|([^|]+)|(.+)$")
+ local a=self.app
+ if kind=="fx" and style=="Kagune" then
+  return {label="Kagune FX",read=function() return a.s.kaguneFx==true end,invoke=function() a:set("kaguneFx",not a.s.kaguneFx) end}
+ end
+ local enabled,choiceKey,prefix
+ if kind=="halo" then enabled="halo";choiceKey="haloStyle";prefix="Halo: "
+ elseif kind=="wing" then enabled="wings";choiceKey="wingStyle";prefix="Wing: "
+ elseif kind=="reticle" then enabled="cross";choiceKey="lockReticle";prefix="Reticle: "
+ else return nil end
+ if style=="None" or not table.find(S.defs[choiceKey].min,style) then return nil end
+ local function active() return a.s[enabled]==true and a.s[choiceKey]==style end
+ return {label=prefix..style,read=active,invoke=function()
+  if active() then a:set(enabled,false)
+  else
+   local patch={[enabled]=true,[choiceKey]=style}
+   if kind=="reticle" then patch.reticleAlways=true end
+   a:patch(patch)
+  end
+ end}
+end
 function UI:bindMap()
  return self.app.bank.keybinds or {}
 end
@@ -2361,6 +2384,17 @@ function UI:handleQuickKey(input,processed)
  local id
  for action,bound in self:bindMap() do if bound==key then id=action;break end end
  if not id then return false end
+ local visual=self:visualBind(id)
+ if visual then
+  local now=os.clock()
+  if self.lastBindKey==key and now-(self.lastBindAt or 0)<.18 then return true end
+  self.lastBindKey=key;self.lastBindAt=now
+  local ok,err=pcall(visual.invoke)
+  if not ok then self.app:log("Keybind",err) end
+  self:refreshBindPanel()
+  if self.quickAdapter and self.quickOpen then self.quickAdapter:sync() end
+  return true
+ end
  if not self.quickAdapter then
   local ok,err=pcall(self.buildQuick,self)
   if not ok then
@@ -2402,7 +2436,7 @@ end
 function UI:refreshBindPanel()
  local entries={}
  for id,key in self:bindMap() do
-  local action=self.bindActions[id]
+  local action=self:visualBind(id) or self.bindActions[id]
   local label=if action then action.label else (id:match(".*|(.+)$") or id)
   local state=""
   if action and action.read then
@@ -2548,6 +2582,18 @@ function UI:buildQuick()
  for _,k in {"cameraMode","fov","shoulder","cameraHeight","radius","orbitSpeed","follow","cameraThrough","cameraThroughFade"} do q:control(k) end
  q:title("SHIFT LOCK","lock")
  for _,k in {"lockKey","blockShift","lockReticle","cross","crossScale","crossAlpha","reticleSize","reticleStroke","reticleColor","reticleRainbow","reticleMotion","reticleSpeed","reticleNeon","reticleGlow","reticleGlowRadius","reticleGlowPulse"} do q:control(k) end
+ -- Individual cosmetic binds; one key per style, persistent stable IDs.
+ for _,group in {{"HALO KEYBINDS","halo","haloStyle"},{"WING / KAGUNE KEYBINDS","wing","wingStyle"},{"RETICLE KEYBINDS","reticle","lockReticle"}} do
+  q:title(group[1])
+  for _,style in S.defs[group[3]].min do
+   local id="visual|"..group[2].."|"..style
+   local action=owner:visualBind(id)
+   if action then q:addBind(id,action.label,action.invoke,action.read) end
+  end
+ end
+ q:title("KAGUNE FX KEYBIND")
+ local rc=owner:visualBind("visual|fx|Kagune")
+ q:addBind("visual|fx|Kagune",rc.label,rc.invoke,rc.read)
  -- Existing game-specific sections remain unchanged.
  if self.app.volleyball then self.app:page("Volleyball",q) end
  q:sync()
@@ -7611,7 +7657,7 @@ function S.settings(v,group)
   if v.halo==true and v.haloStyle~=nil and not table.find(S.defs.haloStyle.min,v.haloStyle) then
    r.halo=false;r.haloStyle="Ring"
   end
-  if not r.halo then
+  if v.halo==nil and not r.halo then
    for _,i in ipairs({2,5,6,7}) do
     local k="haloV2"..i
     if v[k.."Enabled"]==true then
@@ -7630,7 +7676,23 @@ function S.settings(v,group)
 end
 function S.capture(settings,group) local r={};for k,d in S.defs do if d.group==group then r[k]=S.copy(settings[k]) end end;return r end
 function S.asset(v) assert(type(v)=="table" and v.version==1 and name(v.name) and table.find(S.kinds,v.kind),"Invalid AETHER asset");return {version=1,name=v.name,kind=v.kind,data=S.settings(v.data,v.kind)} end
-function S.blank() return {version=1,settings=S.defaults(),profiles={},assets={},keybinds={},profileBinds={},configMeta={autoLoad="",positions={}}} end
+function S.isVisualSetting(k)
+ local d=S.defs[k]
+ return d~=nil and (d.group=="Wings" or d.group=="Halos" or d.group=="Kagune FX" or k=="cross" or k=="crossScale" or k=="crossAlpha" or k=="lockReticle" or k:match("^reticle")~=nil)
+end
+function S.copyVisualSettings(from,to)
+ for k in S.defs do if S.isVisualSetting(k) and from[k]~=nil then to[k]=S.copy(from[k]) end end
+end
+function S.copyVisualBinds(from,to)
+ for id in to do if id:sub(1,7)=="visual|" then to[id]=nil end end
+ for id,key in from do
+  if id:sub(1,7)=="visual|" then
+   for other,bound in to do if bound==key then to[other]=nil end end
+   to[id]=key
+  end
+ end
+end
+function S.blank() return {version=1,settings=S.defaults(),profiles={},assets={},keybinds={},profileBinds={},configMeta={autoLoad="",positions={},visualAutoload=false}} end
 -- Temporarily disable persistence of custom animation preferences.
 local transientMotion={walkAnimation=true,walkStyle=true,walkIntensity=true,motionPlayback=true,motionStudioConfig=true}
 local function resetSavedMotion(settings,partial)
@@ -7675,6 +7737,7 @@ function S.bank(v)
  r.keybinds=cleanBinds(v.keybinds)
  local m=v.configMeta
  if type(m)=="table" then
+  r.configMeta.visualAutoload=m.visualAutoload==true
   if type(m.autoLoad)=="string" and r.profiles[m.autoLoad] then r.configMeta.autoLoad=m.autoLoad end
   if type(m.positions)=="table" then
    for _,id in {"Root","Profiles","AutoLoad","Storage"} do
@@ -8175,11 +8238,28 @@ function Store:saveDevice()
  self.status="Config V2 · saved and verified"
  return true
 end
+function Store:syncVisualProfile()
+ local b=self.app.bank;local n=self.activeVisualProfile
+ if not n or n~=b.configMeta.autoLoad or not b.profiles[n] then return end
+ S.copyVisualSettings(self.app.s,b.profiles[n])
+ b.profileBinds[n]=b.profileBinds[n] or {}
+ S.copyVisualBinds(b.keybinds,b.profileBinds[n])
+ b.configMeta.visualAutoload=true
+end
 function Store:applyBank(bank)
  local selected=bank.configMeta and bank.configMeta.autoLoad
+ self.activeVisualProfile=nil
  if selected and selected~="" and bank.profiles[selected] then
+  -- Upgrade older banks once: keep the latest live cosmetics, not stale snapshots.
+  if not bank.configMeta.visualAutoload then
+   S.copyVisualSettings(bank.settings,bank.profiles[selected])
+   bank.profileBinds[selected]=bank.profileBinds[selected] or S.copy(bank.keybinds)
+   S.copyVisualBinds(bank.keybinds,bank.profileBinds[selected])
+   bank.configMeta.visualAutoload=true
+  end
   bank.settings=S.copy(bank.profiles[selected])
   if bank.profileBinds[selected] then bank.keybinds=S.copy(bank.profileBinds[selected]) end
+  self.activeVisualProfile=selected
   self.app.configSelection=selected;self.app.configName=selected
  end
  self.app:restore(bank)
@@ -8188,6 +8268,7 @@ function Store:selectAutoLoad(name)
  local b=S.copy(self.app.bank)
  assert(name=="" or b.profiles[name],"Select a saved profile")
  b.configMeta.autoLoad=name
+ b.configMeta.visualAutoload=true
  self.app:library(b)
  return self:save()
 end
@@ -8200,22 +8281,24 @@ function Store:profile(op,n,newName)
  if op~="create" then assert(n and b.profiles[n],"Select a saved profile") end
  if op=="load" then
   if b.profileBinds[n] then b.keybinds=S.copy(b.profileBinds[n]) end
-  b.settings=S.copy(b.profiles[n]);a:restore(b);a:dirty()
+  b.settings=S.copy(b.profiles[n]);self.activeVisualProfile=n;a:restore(b);a:dirty()
  elseif op=="update" or op=="create" then
   local target=if op=="create" then newName else n
   if op=="create" then local count=0;for _ in b.profiles do count+=1 end;assert(count<40,"Profile limit reached") end
-  b.profiles[target]=S.copy(a.s);b.profileBinds[target]=S.copy(b.keybinds);a:library(b);n=target
+  b.profiles[target]=S.copy(a.s);b.profileBinds[target]=S.copy(b.keybinds);self.activeVisualProfile=target;a:library(b);n=target
  elseif op=="rename" or op=="duplicate" then
   if op=="duplicate" then local count=0;for _ in b.profiles do count+=1 end;assert(count<40,"Profile limit reached") end
   b.profiles[newName]=S.copy(b.profiles[n]);b.profileBinds[newName]=S.copy(b.profileBinds[n] or b.keybinds)
   if op=="rename" then
    b.profiles[n]=nil;b.profileBinds[n]=nil
    if b.configMeta.autoLoad==n then b.configMeta.autoLoad=newName end
+   if self.activeVisualProfile==n then self.activeVisualProfile=newName end
   end
   a:library(b);n=newName
  elseif op=="delete" then
   b.profiles[n]=nil;b.profileBinds[n]=nil
   if b.configMeta.autoLoad==n then b.configMeta.autoLoad="" end
+  if self.activeVisualProfile==n then self.activeVisualProfile=nil end
   a:library(b);n=nil
  else error("Unknown profile operation") end
  a.configSelection=n;a.configName=n or ""
@@ -8260,6 +8343,7 @@ function Store:cacheBank()
  return false
 end
 function Store:edit()
+ self:syncVisualProfile()
  self.serial+=1;self.dirty=true;self.lastEdit=os.clock();self.dirtySince=self.dirtySince or self.lastEdit
  if not self.device then self:cacheBank() end
 end
@@ -8282,6 +8366,7 @@ function Store:read(force)
  self.status="No saved session bank";return false
 end
 function Store:save()
+ self:syncVisualProfile()
  if self.device then return self:saveDevice() end
  if not self.ready then if self:cacheBank() then self.dirty=false;self.dirtySince=nil;self.status="Saved for this game session";return true end;return false end
  local data=Http:JSONEncode(self.app.bank);if #data>110000 then self.status="Bank exceeds 110 KB · remove or export assets";return false end;self.lastWrite=os.clock();return self:request("write",data,false)

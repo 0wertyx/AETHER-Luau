@@ -1863,6 +1863,29 @@ local quickSwitches={
  ["CONSECUTIVE TOUCH / BETA"]={function(v) return v.repeatTouch.enabled end,function(v) v:toggleRepeatTouch() end,"Repeat touch test"},
  ["AUTO TILT / BETA"]={function(v) return v.auto end,function(v) v:toggleAuto() end},
 }
+-- Visual keybinds resolve without building the Quick Menu.
+function UI:visualBind(id)
+ local kind,style=id:match("^visual|([^|]+)|(.+)$")
+ local a=self.app
+ if kind=="fx" and style=="Kagune" then
+  return {label="Kagune FX",read=function() return a.s.kaguneFx==true end,invoke=function() a:set("kaguneFx",not a.s.kaguneFx) end}
+ end
+ local enabled,choiceKey,prefix
+ if kind=="halo" then enabled="halo";choiceKey="haloStyle";prefix="Halo: "
+ elseif kind=="wing" then enabled="wings";choiceKey="wingStyle";prefix="Wing: "
+ elseif kind=="reticle" then enabled="cross";choiceKey="lockReticle";prefix="Reticle: "
+ else return nil end
+ if style=="None" or not table.find(S.defs[choiceKey].min,style) then return nil end
+ local function active() return a.s[enabled]==true and a.s[choiceKey]==style end
+ return {label=prefix..style,read=active,invoke=function()
+  if active() then a:set(enabled,false)
+  else
+   local patch={[enabled]=true,[choiceKey]=style}
+   if kind=="reticle" then patch.reticleAlways=true end
+   a:patch(patch)
+  end
+ end}
+end
 function UI:bindMap()
  return self.app.bank.keybinds or {}
 end
@@ -1907,6 +1930,17 @@ function UI:handleQuickKey(input,processed)
  local id
  for action,bound in self:bindMap() do if bound==key then id=action;break end end
  if not id then return false end
+ local visual=self:visualBind(id)
+ if visual then
+  local now=os.clock()
+  if self.lastBindKey==key and now-(self.lastBindAt or 0)<.18 then return true end
+  self.lastBindKey=key;self.lastBindAt=now
+  local ok,err=pcall(visual.invoke)
+  if not ok then self.app:log("Keybind",err) end
+  self:refreshBindPanel()
+  if self.quickAdapter and self.quickOpen then self.quickAdapter:sync() end
+  return true
+ end
  if not self.quickAdapter then
   local ok,err=pcall(self.buildQuick,self)
   if not ok then
@@ -1948,7 +1982,7 @@ end
 function UI:refreshBindPanel()
  local entries={}
  for id,key in self:bindMap() do
-  local action=self.bindActions[id]
+  local action=self:visualBind(id) or self.bindActions[id]
   local label=if action then action.label else (id:match(".*|(.+)$") or id)
   local state=""
   if action and action.read then
@@ -2094,6 +2128,18 @@ function UI:buildQuick()
  for _,k in {"cameraMode","fov","shoulder","cameraHeight","radius","orbitSpeed","follow","cameraThrough","cameraThroughFade"} do q:control(k) end
  q:title("SHIFT LOCK","lock")
  for _,k in {"lockKey","blockShift","lockReticle","cross","crossScale","crossAlpha","reticleSize","reticleStroke","reticleColor","reticleRainbow","reticleMotion","reticleSpeed","reticleNeon","reticleGlow","reticleGlowRadius","reticleGlowPulse"} do q:control(k) end
+ -- Individual cosmetic binds; one key per style, persistent stable IDs.
+ for _,group in {{"HALO KEYBINDS","halo","haloStyle"},{"WING / KAGUNE KEYBINDS","wing","wingStyle"},{"RETICLE KEYBINDS","reticle","lockReticle"}} do
+  q:title(group[1])
+  for _,style in S.defs[group[3]].min do
+   local id="visual|"..group[2].."|"..style
+   local action=owner:visualBind(id)
+   if action then q:addBind(id,action.label,action.invoke,action.read) end
+  end
+ end
+ q:title("KAGUNE FX KEYBIND")
+ local rc=owner:visualBind("visual|fx|Kagune")
+ q:addBind("visual|fx|Kagune",rc.label,rc.invoke,rc.read)
  -- Existing game-specific sections remain unchanged.
  if self.app.volleyball then self.app:page("Volleyball",q) end
  q:sync()

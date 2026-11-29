@@ -313,7 +313,7 @@ function S.settings(v,group)
   if v.halo==true and v.haloStyle~=nil and not table.find(S.defs.haloStyle.min,v.haloStyle) then
    r.halo=false;r.haloStyle="Ring"
   end
-  if not r.halo then
+  if v.halo==nil and not r.halo then
    for _,i in ipairs({2,5,6,7}) do
     local k="haloV2"..i
     if v[k.."Enabled"]==true then
@@ -332,7 +332,23 @@ function S.settings(v,group)
 end
 function S.capture(settings,group) local r={};for k,d in S.defs do if d.group==group then r[k]=S.copy(settings[k]) end end;return r end
 function S.asset(v) assert(type(v)=="table" and v.version==1 and name(v.name) and table.find(S.kinds,v.kind),"Invalid AETHER asset");return {version=1,name=v.name,kind=v.kind,data=S.settings(v.data,v.kind)} end
-function S.blank() return {version=1,settings=S.defaults(),profiles={},assets={},keybinds={},profileBinds={},configMeta={autoLoad="",positions={}}} end
+function S.isVisualSetting(k)
+ local d=S.defs[k]
+ return d~=nil and (d.group=="Wings" or d.group=="Halos" or d.group=="Kagune FX" or k=="cross" or k=="crossScale" or k=="crossAlpha" or k=="lockReticle" or k:match("^reticle")~=nil)
+end
+function S.copyVisualSettings(from,to)
+ for k in S.defs do if S.isVisualSetting(k) and from[k]~=nil then to[k]=S.copy(from[k]) end end
+end
+function S.copyVisualBinds(from,to)
+ for id in to do if id:sub(1,7)=="visual|" then to[id]=nil end end
+ for id,key in from do
+  if id:sub(1,7)=="visual|" then
+   for other,bound in to do if bound==key then to[other]=nil end end
+   to[id]=key
+  end
+ end
+end
+function S.blank() return {version=1,settings=S.defaults(),profiles={},assets={},keybinds={},profileBinds={},configMeta={autoLoad="",positions={},visualAutoload=false}} end
 -- Temporarily disable persistence of custom animation preferences.
 local transientMotion={walkAnimation=true,walkStyle=true,walkIntensity=true,motionPlayback=true,motionStudioConfig=true}
 local function resetSavedMotion(settings,partial)
@@ -377,6 +393,7 @@ function S.bank(v)
  r.keybinds=cleanBinds(v.keybinds)
  local m=v.configMeta
  if type(m)=="table" then
+  r.configMeta.visualAutoload=m.visualAutoload==true
   if type(m.autoLoad)=="string" and r.profiles[m.autoLoad] then r.configMeta.autoLoad=m.autoLoad end
   if type(m.positions)=="table" then
    for _,id in {"Root","Profiles","AutoLoad","Storage"} do
