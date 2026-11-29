@@ -1,13 +1,11 @@
-# AETHER OS prototype 0.1
+# AETHER OS 0.2
 
-Install `tests/AetherOS.client.luau` as a LocalScript in StarterPlayerScripts in an owned Roblox Studio experience.
+Standalone Roblox Studio LocalScript. Install in StarterPlayerScripts in your own experience.
 
-The prototype is standalone and does not change the main AETHER build or configuration.
-
-- One top shell: launcher, dock, status and control center.
-- Drag windows by their titles; resize with the bottom-right handle; minimize/maximize/close from the title bar.
-- Drag empty workspace to pan, Home to center it.
-- Kitty interprets only documented virtual commands; no external processes or file APIs.
-- AZR Files shares the same in-memory directory tree as Kitty.
-- Settings: palette and grid. Window Manager: app state at opening.
-- Virtual disk is session-only. No packages, persistence or main-menu integration yet.
+- Unified top glass shell with application search, live app indicators, date, FPS and expandable Control Center.
+- Window focus borders, opening transitions, minimize, maximize and resize.
+- Drag the workspace to pan. Home centers it.
+- Ctrl+Space opens launcher; Escape closes menu (when not typing).
+- Kitty and AZR Files share an in-memory virtual disk. No external processes, network commands or host files.
+- Control Center includes grid, reduce motion, appearance and exit controls.
+- Layout and runtime behavior still need testing in Studio. No main AETHER integration or persistent virtual disk yet.

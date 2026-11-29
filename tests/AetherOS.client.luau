@@ -1,4 +1,4 @@
--- AETHER OS 0.1 | standalone UI prototype for Roblox Studio.
+-- AETHER OS 0.2 | standalone UI prototype for Roblox Studio.
 -- LocalScript in StarterPlayerScripts. Virtual filesystem only; no host commands.
 local Players=game:GetService("Players")
 local Input=game:GetService("UserInputService")
@@ -10,7 +10,12 @@ if old then old:Destroy() end
 local screen=Instance.new("ScreenGui")
 screen.Name="AetherOSPrototype";screen.IgnoreGuiInset=true;screen.ResetOnSpawn=false
 screen.ZIndexBehavior=Enum.ZIndexBehavior.Sibling;screen.DisplayOrder=80;screen.Parent=gui
-local C={bg=Color3.fromRGB(20,17,29),panel=Color3.fromRGB(42,34,57),window=Color3.fromRGB(30,25,43),line=Color3.fromRGB(91,73,123),ink=Color3.fromRGB(238,231,250),muted=Color3.fromRGB(167,153,191),accent=Color3.fromRGB(183,151,255),button=Color3.fromRGB(57,45,78)}
+local C={bg=Color3.fromRGB(15,13,22),panel=Color3.fromRGB(39,33,53),window=Color3.fromRGB(28,24,39),line=Color3.fromRGB(103,84,142),ink=Color3.fromRGB(244,239,253),muted=Color3.fromRGB(162,150,186),accent=Color3.fromRGB(190,164,255),button=Color3.fromRGB(51,43,70)}
+local reducedMotion=false
+local function animate(o,goal,duration)
+ if reducedMotion then for k,v in pairs(goal) do o[k]=v end;return end
+ Tween:Create(o,TweenInfo.new(duration or .18,Enum.EasingStyle.Quart,Enum.EasingDirection.Out),goal):Play()
+end
 local function make(class,parent,props)
  local o=Instance.new(class)
  for k,v in pairs(props or {}) do o[k]=v end
@@ -20,7 +25,7 @@ local function round(o,n)
  make("UICorner",o,{CornerRadius=UDim.new(0,n or 12)})
 end
 local function outline(o)
- make("UIStroke",o,{Color=C.line,Transparency=.38,Thickness=1})
+ return make("UIStroke",o,{Color=C.line,Transparency=.45,Thickness=1})
 end
 local function frame(parent,pos,size,col,alpha)
  return make("Frame",parent,{Position=pos,Size=size,BackgroundColor3=col or C.panel,BackgroundTransparency=alpha or 0,BorderSizePixel=0})
@@ -30,40 +35,55 @@ local function label(parent,text,pos,size,sz)
 end
 local function button(parent,text,pos,size,fn)
  local o=make("TextButton",parent,{Text=text,Position=pos,Size=size,BackgroundColor3=C.button,TextColor3=C.ink,TextSize=13,Font=Enum.Font.GothamMedium,BorderSizePixel=0,AutoButtonColor=true})
- round(o,9);if fn then o.Activated:Connect(fn) end;return o
+ round(o,10)
+ o.AutoButtonColor=false
+ o.MouseEnter:Connect(function() animate(o,{BackgroundTransparency=.12},.12) end)
+ o.MouseLeave:Connect(function() animate(o,{BackgroundTransparency=0},.16) end)
+ if fn then o.Activated:Connect(fn) end;return o
 end
 local function pad(o,n)
  make("UIPadding",o,{PaddingLeft=UDim.new(0,n),PaddingRight=UDim.new(0,n),PaddingTop=UDim.new(0,n),PaddingBottom=UDim.new(0,n)})
 end
 local root=frame(screen,UDim2.fromScale(0,0),UDim2.fromScale(1,1),C.bg)
-local desktop=frame(root,UDim2.fromOffset(0,68),UDim2.new(1,0,1,-68),C.bg)
+local desktop=frame(root,UDim2.fromOffset(0,76),UDim2.new(1,0,1,-76),C.bg)
 desktop.ClipsDescendants=true
-local wallpaper=frame(desktop,UDim2.fromScale(0,0),UDim2.fromScale(1,1),C.bg)
+local wallpaper=frame(desktop,UDim2.fromScale(0,0),UDim2.fromScale(1,1),Color3.fromRGB(255,255,255))
 wallpaper.Active=true
-local gradient=make("UIGradient",wallpaper,{Rotation=35,Color=ColorSequence.new(Color3.fromRGB(25,21,38),Color3.fromRGB(12,12,20))})
+local gradient=make("UIGradient",wallpaper,{Rotation=35,Color=ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.fromRGB(35,25,54)),ColorSequenceKeypoint.new(.53,Color3.fromRGB(20,17,32)),ColorSequenceKeypoint.new(1,Color3.fromRGB(13,16,27))})})
 local grid=frame(wallpaper,UDim2.fromScale(0,0),UDim2.fromScale(1,1),C.bg,1)
-for i=0,32 do frame(grid,UDim2.fromScale(i/32,0),UDim2.new(0,1,1,0),C.line,.86) end
-for i=0,20 do frame(grid,UDim2.fromScale(0,i/20),UDim2.new(1,0,0,1),C.line,.86) end
-local watermark=label(wallpaper,"A E T H E R   /   O S",UDim2.new(.5,-160,.5,-25),UDim2.fromOffset(320,50),22)
-watermark.TextXAlignment=Enum.TextXAlignment.Center;watermark.TextTransparency=.75
+for i=0,32 do frame(grid,UDim2.fromScale(i/32,0),UDim2.new(0,1,1,0),C.line,.93) end
+for i=0,20 do frame(grid,UDim2.fromScale(0,i/20),UDim2.new(1,0,0,1),C.line,.93) end
+local watermark=label(wallpaper,"A E T H E R",UDim2.new(.5,-180,.5,-40),UDim2.fromOffset(360,48),32)
+watermark.TextXAlignment=Enum.TextXAlignment.Center;watermark.TextTransparency=.72
+local subtitle=label(wallpaper,"I N F I N I T Y   /   W O R K S P A C E",UDim2.new(.5,-200,.5,9),UDim2.fromOffset(400,24),11)
+subtitle.TextXAlignment=Enum.TextXAlignment.Center;subtitle.TextColor3=C.muted;subtitle.TextTransparency=.5
+local deskInfo=label(wallpaper,"DESKTOP 01    /    Drag empty space to pan",UDim2.new(0,20,1,-36),UDim2.new(1,-40,0,24),12);deskInfo.TextColor3=C.muted
 local canvas=frame(desktop,UDim2.fromOffset(0,0),UDim2.fromScale(1,1),C.bg,1)
-local shell=frame(root,UDim2.fromOffset(12,10),UDim2.new(1,-24,0,48),C.panel,.12)
-shell.ZIndex=100;round(shell,20);outline(shell)
-local startBtn=button(shell,"AETHER  /  OS",UDim2.fromOffset(6,6),UDim2.fromOffset(134,36))
-local homeBtn=button(shell,"Home",UDim2.fromOffset(146,6),UDim2.fromOffset(58,36))
-local dock=frame(shell,UDim2.fromOffset(212,5),UDim2.new(1,-420,1,-10),C.panel,1)
+local shell=frame(root,UDim2.new(.5,0,0,10),UDim2.new(1,-28,0,56),C.panel,.08)
+shell.AnchorPoint=Vector2.new(.5,0);shell.ZIndex=100;shell.ClipsDescendants=true;round(shell,20);outline(shell)
+make("UISizeConstraint",shell,{MaxSize=Vector2.new(1120,420)})
+make("UIGradient",shell,{Rotation=90,Color=ColorSequence.new(Color3.fromRGB(255,255,255),Color3.fromRGB(185,178,209))})
+local startBtn=button(shell,"◈  AETHER",UDim2.fromOffset(7,7),UDim2.fromOffset(136,42))
+startBtn.TextColor3=C.accent;startBtn.TextSize=15
+local homeBtn=button(shell,"⌂",UDim2.fromOffset(149,7),UDim2.fromOffset(42,42));homeBtn.TextSize=20
+local divider=frame(shell,UDim2.fromOffset(198,15),UDim2.fromOffset(1,26),C.line,.5)
+local dock=frame(shell,UDim2.fromOffset(205,6),UDim2.new(1,-415,0,44),C.panel,1)
 local dockLayout=make("UIListLayout",dock,{FillDirection=Enum.FillDirection.Horizontal,HorizontalAlignment=Enum.HorizontalAlignment.Center,VerticalAlignment=Enum.VerticalAlignment.Center,Padding=UDim.new(0,5)})
-local clock=label(shell,"--:--",UDim2.new(1,-202,0,6),UDim2.fromOffset(58,36),14);clock.TextXAlignment=Enum.TextXAlignment.Center
-local fpsLabel=label(shell,"-- FPS",UDim2.new(1,-142,0,6),UDim2.fromOffset(64,36),12);fpsLabel.TextColor3=C.muted
-local controls=button(shell,"System",UDim2.new(1,-78,0,6),UDim2.fromOffset(72,36))
+local clock=label(shell,"--:--",UDim2.new(1,-207,0,7),UDim2.fromOffset(62,22),15);clock.TextXAlignment=Enum.TextXAlignment.Center
+local dateLabel=label(shell,"",UDim2.new(1,-207,0,29),UDim2.fromOffset(62,17),10);dateLabel.TextXAlignment=Enum.TextXAlignment.Center;dateLabel.TextColor3=C.muted
+local fpsLabel=label(shell,"-- FPS",UDim2.new(1,-140,0,7),UDim2.fromOffset(64,42),12);fpsLabel.TextColor3=C.muted;fpsLabel.TextXAlignment=Enum.TextXAlignment.Center
+local controls=button(shell,"≡",UDim2.new(1,-64,0,7),UDim2.fromOffset(57,42));controls.TextSize=22
 local function responsive()
- local narrow=shell.AbsoluteSize.X<720
- startBtn.Size=UDim2.fromOffset(narrow and 86 or 134,36)
- startBtn.Text=narrow and "AZR / OS" or "AETHER  /  OS"
- homeBtn.Visible=not narrow;fpsLabel.Visible=not narrow
- clock.Position=UDim2.new(1,narrow and -136 or -202,0,6)
- dock.Position=UDim2.fromOffset(narrow and 96 or 212,5)
- dock.Size=UDim2.new(1,narrow and -236 or -420,1,-10)
+ local narrow=shell.AbsoluteSize.X<730
+ local compact=shell.AbsoluteSize.X<470
+ startBtn.Size=UDim2.fromOffset(compact and 42 or narrow and 94 or 136,42)
+ startBtn.Text=compact and "◈" or narrow and "AZR  OS" or "◈  AETHER"
+ homeBtn.Visible=not narrow;divider.Visible=not narrow;fpsLabel.Visible=not narrow
+ clock.Position=UDim2.new(1,narrow and -128 or -207,0,7)
+ dateLabel.Position=UDim2.new(1,narrow and -128 or -207,0,29)
+ clock.Visible=not compact;dateLabel.Visible=not compact
+ dock.Position=UDim2.fromOffset(compact and 53 or narrow and 109 or 205,6)
+ dock.Size=UDim2.new(1,compact and -123 or narrow and -246 or -415,0,44)
 end
 local connections={}
 local function watch(sig,fn)
@@ -74,8 +94,8 @@ watch(shell:GetPropertyChangedSignal("AbsoluteSize"),responsive);responsive()
 local fs={
  ["/"]={dir=true},["/home"]={dir=true},["/apps"]={dir=true},["/config"]={dir=true},["/system"]={dir=true},
  ["/home/readme.txt"]={data="Welcome to AETHER OS.\nThis disk lives in memory.\nType help in Kitty Terminal."},
- ["/config/theme.txt"]={data="theme=violet\nversion=0.1"},
- ["/system/version"]={data="AZR Kernel 0.1 / Luau sandbox"},
+ ["/config/theme.txt"]={data="theme=violet\nversion=0.2"},
+ ["/system/version"]={data="AZR Kernel 0.2 / Luau sandbox"},
  ["/apps/kitty"]={data="Kitty Terminal"},["/apps/files"]={data="AZR Files"},
 }
 local changed=Instance.new("BindableEvent");changed.Parent=screen
@@ -110,6 +130,8 @@ local function put(p,data,dir)
 end
 -- Window manager: top shell acts as dock and taskbar.
 local apps,windows,dockButtons={},{},{}
+local taskRefresh=nil
+local dockNames={kitty=">_",files="▤",settings="⚙",tasks="▦"}
 local order=1
 local drag=nil
 local pan=Vector2.zero
@@ -117,12 +139,19 @@ local active=nil
 local function refreshDock()
  for id,b in pairs(dockButtons) do
   local w=windows[id]
-  b.Text=(w and (w.frame.Visible and "● " or "○ ") or "")..apps[id].short
+  local dot=b:FindFirstChild("Indicator")
+  if dot then dot.Visible=w~=nil;dot.BackgroundColor3=if w and w.frame.Visible then C.accent else C.muted end
+  b.Text=dockNames[id] or apps[id].short
   b.BackgroundColor3=if active==id and w and w.frame.Visible then C.line else C.button
  end
+ for _,w in pairs(windows) do
+  if w.stroke then w.stroke.Transparency=if w.id==active then .12 else .68 end
+ end
+ if taskRefresh then taskRefresh() end
 end
 local function focus(w)
- order+=1;w.frame.ZIndex=order;active=w.id;refreshDock()
+ if active~=w.id then order+=1;w.frame.ZIndex=order end
+ active=w.id;refreshDock()
 end
 local function topVisible()
  local best=nil
@@ -144,6 +173,7 @@ local function maximize(w)
 end
 local function setPan(p)
  pan=p;canvas.Position=UDim2.fromOffset(p.X,p.Y)
+ deskInfo.Text=("DESKTOP 01    /    X %d  Y %d"):format(math.round(-p.X),math.round(-p.Y))
  for _,w in pairs(windows) do if w.max then w.frame.Position=UDim2.fromOffset(-p.X+8,-p.Y+8) end end
 end
 local function startDrag(kind,w,i)
@@ -181,20 +211,25 @@ local function openApp(id)
  local height=math.min(a.height or 320,math.max(190,desktop.AbsoluteSize.Y-30))
  local shift=0;for _ in pairs(windows) do shift+=22 end
  local f=frame(canvas,UDim2.fromOffset(24+shift-pan.X,20+shift-pan.Y),UDim2.fromOffset(width,height),C.window,.04)
- f.Active=true;round(f,14);outline(f)
- local w={id=id,frame=f,max=false};windows[id]=w
- local title=frame(f,UDim2.fromOffset(0,0),UDim2.new(1,0,0,37),C.panel,.15);round(title,12);title.Active=true
- local text=label(title,a.name,UDim2.fromOffset(12,0),UDim2.new(1,-122,1,0),14);text.TextColor3=C.accent
+ f.Active=true;round(f,16);local stroke=outline(f)
+ local w={id=id,frame=f,max=false,stroke=stroke};windows[id]=w
+ make("UIGradient",f,{Rotation=90,Color=ColorSequence.new(Color3.fromRGB(255,255,255),Color3.fromRGB(213,206,233))})
+ local title=frame(f,UDim2.fromOffset(0,0),UDim2.new(1,0,0,42),C.panel,.10);round(title,14);title.Active=true
+ frame(f,UDim2.fromOffset(10,42),UDim2.new(1,-20,0,1),C.line,.65)
+ local glyph=label(title,dockNames[id] or "◈",UDim2.fromOffset(13,0),UDim2.fromOffset(27,42),17);glyph.TextColor3=C.accent
+ local text=label(title,a.name,UDim2.fromOffset(43,0),UDim2.new(1,-155,1,0),14);text.TextColor3=C.ink
  button(title,"—",UDim2.new(1,-105,0,5),UDim2.fromOffset(29,27),function() minimize(w) end)
  button(title,"□",UDim2.new(1,-72,0,5),UDim2.fromOffset(29,27),function() maximize(w) end)
  button(title,"×",UDim2.new(1,-39,0,5),UDim2.fromOffset(29,27),function() closeWindow(w) end)
  title.InputBegan:Connect(function(i) startDrag("move",w,i) end)
  f.InputBegan:Connect(function(i) if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then focus(w) end end)
- local body=frame(f,UDim2.fromOffset(9,42),UDim2.new(1,-18,1,-56),C.window,1)
+ local body=frame(f,UDim2.fromOffset(12,52),UDim2.new(1,-24,1,-68),C.window,1)
  body.ClipsDescendants=true
  local grip=button(f,"◢",UDim2.new(1,-20,1,-20),UDim2.fromOffset(18,18))
  grip.InputBegan:Connect(function(i) startDrag("resize",w,i) end)
- focus(w);a.build(body,w);return w
+ focus(w);a.build(body,w)
+ local scale=make("UIScale",f,{Scale=if reducedMotion then 1 else .97});animate(scale,{Scale=1},.19)
+ return w
 end
 -- Kitty terminal interprets a finite set of virtual OS commands.
 apps.kitty={name="Kitty  /  Terminal",short=">_",width=500,height=326,build=function(body,w)
@@ -202,7 +237,8 @@ apps.kitty={name="Kitty  /  Terminal",short=">_",width=500,height=326,build=func
  round(output,9);pad(output,9)
  local log=make("TextLabel",output,{Size=UDim2.new(1,-6,0,0),AutomaticSize=Enum.AutomaticSize.Y,TextWrapped=true,TextXAlignment=Enum.TextXAlignment.Left,TextYAlignment=Enum.TextYAlignment.Top,TextColor3=C.ink,BackgroundTransparency=1,Font=Enum.Font.Code,TextSize=14,Text=""})
  local cwd="/home";local history={}
- local entry=make("TextBox",body,{Position=UDim2.new(0,0,1,-35),Size=UDim2.new(1,-70,0,35),BackgroundColor3=C.bg,TextColor3=C.ink,PlaceholderColor3=C.muted,TextSize=14,Font=Enum.Font.Code,ClearTextOnFocus=false,Text="",PlaceholderText="help",TextXAlignment=Enum.TextXAlignment.Left,BorderSizePixel=0})
+ local prompt=label(body,"azr:/home $",UDim2.new(0,8,1,-34),UDim2.fromOffset(108,32),12);prompt.Font=Enum.Font.Code;prompt.TextColor3=C.accent;prompt.ZIndex=3
+ local entry=make("TextBox",body,{Position=UDim2.new(0,120,1,-35),Size=UDim2.new(1,-190,0,35),BackgroundColor3=C.bg,TextColor3=C.ink,PlaceholderColor3=C.muted,TextSize=14,Font=Enum.Font.Code,ClearTextOnFocus=false,Text="",PlaceholderText="help",TextXAlignment=Enum.TextXAlignment.Left,BorderSizePixel=0})
  round(entry,9);pad(entry,8)
  local function line(text)
   log.Text=(log.Text..tostring(text).."\n"):sub(-18000)
@@ -212,7 +248,7 @@ apps.kitty={name="Kitty  /  Terminal",short=">_",width=500,height=326,build=func
   local raw=entry.Text;entry.Text=""
   local cmd,args=raw:match("^%s*(%S+)%s*(.-)%s*$")
   if not cmd then return end
-  table.insert(history,raw);line("azr:"..cwd.." $ "..raw)
+  table.insert(history,raw);if #history>100 then table.remove(history,1) end;line("azr:"..cwd.." $ "..raw)
   local a,rest=args:match("^(%S+)%s*(.*)$");local p=pathOf(cwd,a)
   if cmd=="help" then line("help | ls [path] | pwd | cd path | cat file\nmkdir path | touch file | write file text\nrm file | echo text | clear | history | neofetch | open app")
   elseif cmd=="pwd" then line(cwd)
@@ -234,13 +270,14 @@ apps.kitty={name="Kitty  /  Terminal",short=">_",width=500,height=326,build=func
   elseif cmd=="echo" then line(args)
   elseif cmd=="clear" then log.Text=""
   elseif cmd=="history" then line(table.concat(history,"\n"))
-  elseif cmd=="neofetch" then line("AETHER OS 0.1\nAZR Kernel / Luau\nShell: unified glass bar\nDisk: virtual / RAM\nKitty: command interpreter")
+  elseif cmd=="neofetch" then line("AETHER OS 0.2\nAZR Kernel / Luau\nShell: unified glass bar\nDisk: virtual / RAM\nKitty: command interpreter")
   elseif cmd=="open" then if apps[args] then openApp(args) else line("Apps: kitty, files, settings, tasks") end
   else line("Unknown command: "..cmd) end
+  prompt.Text="azr:"..cwd.." $"
  end
  button(body,"Run",UDim2.new(1,-64,1,-35),UDim2.fromOffset(64,35),run)
  entry.FocusLost:Connect(function(enter) if enter then run() end end)
- line("AZR Kernel 0.1  ·  Kitty Terminal")
+ line("AZR Kernel 0.2  ·  Kitty Terminal")
  line("Type help to list virtual commands.")
 end}
 apps.files={name="AZR Files",short="Files",width=430,height=340,build=function(body,w)
@@ -280,49 +317,80 @@ apps.tasks={name="AZR  /  Window Manager",short="Tasks",width=370,height=285,bui
    button(l,apps[id].name.."  ·  "..(item and (item.frame.Visible and "OPEN" or "MINIMIZED") or "CLOSED"),UDim2.new(),UDim2.new(1,0,0,36),function() openApp(id);redraw() end)
   end
  end
- redraw()
+ taskRefresh=redraw;w.cleanup=function() taskRefresh=nil end;redraw()
 end}
 for _,id in ipairs({"kitty","files","settings","tasks"}) do
  local b=button(dock,apps[id].short,UDim2.new(),UDim2.new(.24,-4,0,34),function()
   local w=windows[id]
   if w and w.frame.Visible and active==id then minimize(w) else openApp(id) end
- end);b.TextScaled=true;dockButtons[id]=b
+ end);b.Text=dockNames[id];b.TextSize=19;b.Size=UDim2.new(.24,-4,0,39);dockButtons[id]=b
+ local dot=frame(b,UDim2.new(.5,-7,1,-5),UDim2.fromOffset(14,3),C.accent);dot.Name="Indicator";dot.Visible=false;round(dot,3)
 end
 local popup=nil
+local menuKind=nil
+local function shellHeight(h)
+ animate(shell,{Size=UDim2.new(1,-28,0,h)},.24)
+end
 local function hidePopup()
  if popup then popup:Destroy();popup=nil end
+ menuKind=nil;shellHeight(56)
 end
 local function showMenu(system)
- hidePopup()
- local p=frame(root,system and UDim2.new(1,-270,0,64) or UDim2.fromOffset(12,64),UDim2.fromOffset(258,system and 234 or 230),C.panel,.04)
- p.ZIndex=110;round(p,16);outline(p);popup=p
- label(p,system and "CONTROL CENTER" or "APPLICATIONS",UDim2.fromOffset(12,7),UDim2.new(1,-24,0,27),13).TextColor3=C.accent
- local options=if system then {
-  {"Center desktop",function() setPan(Vector2.zero) end},
-  {"Toggle grid",function() grid.Visible=not grid.Visible end},
-  {"Window manager",function() openApp("tasks") end},
-  {"Exit AETHER OS",function() screen:Destroy() end}
- } else {
-  {"Kitty Terminal",function() openApp("kitty") end},
-  {"AZR Files",function() openApp("files") end},
-  {"System Settings",function() openApp("settings") end},
-  {"Window Manager",function() openApp("tasks") end}
- }
- for i,item in ipairs(options) do button(p,item[1],UDim2.fromOffset(10,38+(i-1)*45),UDim2.new(1,-20,0,38),function() hidePopup();item[2]() end) end
- p.BackgroundTransparency=.45
- Tween:Create(p,TweenInfo.new(.18,Enum.EasingStyle.Quad),{BackgroundTransparency=.04}):Play()
+ if popup then popup:Destroy();popup=nil end
+ menuKind=system and "system" or "apps"
+ local height=system and 230 or 210
+ shellHeight(60+height)
+ local p=frame(shell,UDim2.fromOffset(7,60),UDim2.new(1,-14,0,height-6),C.panel,.26)
+ round(p,14);outline(p);popup=p
+ label(p,system and "CONTROL CENTER" or "APPLICATIONS",UDim2.fromOffset(12,6),UDim2.new(1,-54,0,28),13).TextColor3=C.accent
+ button(p,"×",UDim2.new(1,-36,0,5),UDim2.fromOffset(28,27),hidePopup)
+ if system then
+  local options={
+   {"⌂  Center desktop",function() setPan(Vector2.zero) end},
+   {"▦  Desktop grid",function() grid.Visible=not grid.Visible end},
+   {"~  Reduce motion",function() reducedMotion=not reducedMotion end},
+   {"⚙  Appearance",function() openApp("settings") end},
+   {"▤  Window manager",function() openApp("tasks") end},
+   {"×  Exit OS",function() screen:Destroy() end},
+  }
+  for i,item in ipairs(options) do
+   local col=(i-1)%2;local row=math.floor((i-1)/2)
+   local b=button(p,item[1],UDim2.new(col*.5,8,0,40+row*54),UDim2.new(.5,-16,0,46),function() hidePopup();item[2]() end)
+   b.TextWrapped=true
+  end
+ else
+  local search=make("TextBox",p,{Position=UDim2.fromOffset(9,38),Size=UDim2.new(1,-18,0,34),Text="",PlaceholderText="Search applications",ClearTextOnFocus=false,TextColor3=C.ink,PlaceholderColor3=C.muted,BackgroundColor3=C.bg,BorderSizePixel=0,Font=Enum.Font.GothamMedium,TextSize=13,TextXAlignment=Enum.TextXAlignment.Left})
+  round(search,9);pad(search,8)
+  local results=frame(p,UDim2.fromOffset(8,80),UDim2.new(1,-16,0,116),C.panel,1)
+  make("UIGridLayout",results,{CellSize=UDim2.new(.5,-4,0,49),CellPadding=UDim2.fromOffset(8,7),FillDirectionMaxCells=2,SortOrder=Enum.SortOrder.LayoutOrder})
+  local function redraw()
+   for _,o in ipairs(results:GetChildren()) do if o:IsA("TextButton") then o:Destroy() end end
+   local q=search.Text:lower()
+   for i,id in ipairs({"kitty","files","settings","tasks"}) do
+    if q=="" or (apps[id].name.." "..id):lower():find(q,1,true) then
+     local b=button(results,(dockNames[id] or "").."   "..apps[id].name,UDim2.new(),UDim2.new(),function() hidePopup();openApp(id) end)
+     b.LayoutOrder=i;b.TextWrapped=true
+    end
+   end
+  end
+  search:GetPropertyChangedSignal("Text"):Connect(redraw);redraw()
+ end
 end
-local menuKind=nil
 local function menu(kind)
- if popup and menuKind==kind then hidePopup();menuKind=nil else menuKind=kind;showMenu(kind=="system") end
+ if popup and menuKind==kind then hidePopup() else showMenu(kind=="system") end
 end
 startBtn.Activated:Connect(function() menu("apps") end)
 controls.Activated:Connect(function() menu("system") end)
 homeBtn.Activated:Connect(function() setPan(Vector2.zero);hidePopup() end)
+watch(Input.InputBegan,function(i,processed)
+ if processed or Input:GetFocusedTextBox() then return end
+ if i.KeyCode==Enum.KeyCode.Escape and popup then hidePopup() end
+ if i.KeyCode==Enum.KeyCode.Space and (Input:IsKeyDown(Enum.KeyCode.LeftControl) or Input:IsKeyDown(Enum.KeyCode.RightControl)) then menu("apps") end
+end)
 local elapsed,frames=0,0
 watch(Run.RenderStepped,function(dt)
  elapsed+=dt;frames+=1
- if elapsed>=1 then clock.Text=os.date("%H:%M");fpsLabel.Text=math.floor(frames/elapsed+.5).." FPS";elapsed=0;frames=0 end
+ if elapsed>=1 then clock.Text=os.date("%H:%M");dateLabel.Text=os.date("%d.%m");fpsLabel.Text=math.floor(frames/elapsed+.5).." FPS";elapsed=0;frames=0 end
 end)
 watch(root:GetPropertyChangedSignal("AbsoluteSize"),function()
  for _,w in pairs(windows) do if w.max then w.frame.Size=UDim2.fromOffset(math.max(240,desktop.AbsoluteSize.X-16),math.max(180,desktop.AbsoluteSize.Y-16)) end end
@@ -333,5 +401,11 @@ screen.Destroying:Connect(function()
  table.clear(connections);drag=nil
 end)
 task.defer(function()
- if screen.Parent then openApp("kitty") end
+ if screen.Parent then
+  openApp("kitty")
+  if desktop.AbsoluteSize.X>=920 then
+   local w=openApp("files")
+   if w then w.frame.Position=UDim2.fromOffset(math.floor(desktop.AbsoluteSize.X*.55)-pan.X,90-pan.Y) end
+  end
+ end
 end)
