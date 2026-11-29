@@ -1,4 +1,4 @@
--- AETHER OS 0.7 | standalone UI prototype for Roblox Studio.
+-- AETHER OS 0.8 | standalone UI prototype for Roblox Studio.
 -- LocalScript in StarterPlayerScripts. Virtual filesystem only; no host commands.
 local Players=game:GetService("Players")
 local Input=game:GetService("UserInputService")
@@ -40,6 +40,61 @@ local function button(parent,text,pos,size,fn)
  o.MouseEnter:Connect(function() animate(o,{BackgroundTransparency=.12},.12) end)
  o.MouseLeave:Connect(function() animate(o,{BackgroundTransparency=0},.16) end)
  if fn then o.Activated:Connect(fn) end;return o
+end
+-- Vector-like GUI icons: no font glyph or uploaded asset dependency.
+local function uiIcon(parent,kind,tint,size)
+ local old=parent:FindFirstChild("LunarIcon");if old then old:Destroy() end
+ local ink=tint or C.ink
+ local holder=frame(parent,UDim2.fromScale(.5,.5),UDim2.fromOffset(size or 18,size or 18),C.bg,1)
+ holder.Name="LunarIcon";holder.AnchorPoint=Vector2.new(.5,.5);holder.Active=false;holder.Interactable=false
+ holder.ZIndex=parent.ZIndex+1
+ local function line(x1,y1,x2,y2)
+  local dx,dy=x2-x1,y2-y1;local length=math.sqrt(dx*dx+dy*dy)
+  local f=frame(holder,UDim2.fromScale((x1+x2)/48,(y1+y2)/48),UDim2.new(length/24,0,0,1.7),ink)
+  f.AnchorPoint=Vector2.new(.5,.5);f.Rotation=math.deg(math.atan2(dy,dx));f.ZIndex=holder.ZIndex;f.Interactable=false;round(f,2)
+ end
+ local function poly(points)
+  for i=1,#points-1 do line(points[i][1],points[i][2],points[i+1][1],points[i+1][2]) end
+ end
+ if kind=="moon" then
+  -- Draw a true crescent silhouette using narrow scanline spans, not a font.
+  for y=0,23 do
+   local dy=y+.5-12;local half=math.sqrt(math.max(0,10.7^2-dy^2))
+   local left,right=12-half,12+half
+   local innerY=y+.5-8.3
+   if math.abs(innerY)<10 then
+    local cut=17.1-math.sqrt(100-innerY*innerY)
+    right=math.min(right,cut)
+   end
+   if right>left and math.abs(dy)<10.7 then
+    local f=frame(holder,UDim2.fromScale(left/24,y/24),UDim2.fromScale((right-left)/24,1/24),ink)
+    f.ZIndex=holder.ZIndex;f.Interactable=false
+   end
+  end
+ elseif kind=="back" or kind=="forward" or kind=="go" then
+  local reverse=kind=="back"
+  line(5,12,19,12)
+  if reverse then poly({{11,6},{5,12},{11,18}}) else poly({{13,6},{19,12},{13,18}}) end
+ elseif kind=="reload" then
+  local points={}
+  for i=0,16 do local a=math.rad(-38+i*19);table.insert(points,{12+7.6*math.cos(a),12+7.6*math.sin(a)}) end
+  poly(points);poly({{12,3},{19,3},{19,10}})
+ elseif kind=="home" then
+  poly({{3,11},{12,4},{21,11}});poly({{6,10},{6,20},{18,20},{18,10}});poly({{10,20},{10,14},{14,14},{14,20}})
+ elseif kind=="plus" then line(5,12,19,12);line(12,5,12,19)
+ elseif kind=="close" then line(6,6,18,18);line(18,6,6,18)
+ elseif kind=="star" or kind=="starOn" then
+  local points={}
+  for i=0,10 do local a=math.rad(-90+i*36);local r=i%2==0 and 9 or 4.3;table.insert(points,{12+r*math.cos(a),12+r*math.sin(a)}) end
+  poly(points)
+  if kind=="starOn" then
+   local f=frame(holder,UDim2.fromScale(.5,.5),UDim2.fromOffset(5,5),ink);f.AnchorPoint=Vector2.new(.5,.5);round(f,3);f.Interactable=false;f.ZIndex=holder.ZIndex
+  end
+ end
+ return holder
+end
+local function iconButton(parent,kind,pos,size,fn)
+ local b=button(parent,"",pos,size,fn);uiIcon(b,kind,C.ink,18);return b
 end
 local function pad(o,n)
  make("UIPadding",o,{PaddingLeft=UDim.new(0,n),PaddingRight=UDim.new(0,n),PaddingTop=UDim.new(0,n),PaddingBottom=UDim.new(0,n)})
@@ -127,7 +182,7 @@ a { color: #cab5ff; padding: 4px; }
 <div class="card"><h2>Navigation</h2><a href="aether://docs">Read documentation</a><a href="file:///home">Browse virtual disk</a><p>Entities: &amp; &lt; &gt; &#9733;</p></div>
 </body></html>]====]},
  ["/config/theme.txt"]={data="theme=violet\nversion=0.4"},
- ["/system/version"]={data="AZR Kernel 0.7 / Luau sandbox"},
+ ["/system/version"]={data="AZR Kernel 0.8 / Luau sandbox"},
  ["/apps/kitty"]={data="Kitty Terminal"},["/apps/files"]={data="AZR Files"},["/apps/browser"]={data="Lunar Browser"},
 }
 local changed=Instance.new("BindableEvent");changed.Parent=screen
@@ -191,7 +246,7 @@ local function refreshDock()
   local w=windows[id]
   local dot=b:FindFirstChild("Indicator")
   if dot then dot.Visible=w~=nil;dot.BackgroundColor3=if w and w.frame.Visible then C.accent else C.muted end
-  b.Text=dockNames[id] or apps[id].short
+  b.Text=if id=="browser" then "" else (dockNames[id] or apps[id].short)
   b.BackgroundColor3=if active==id and w and w.frame.Visible then C.line else C.button
  end
  for _,w in pairs(windows) do
@@ -381,6 +436,7 @@ local function openApp(id)
  local title=frame(f,UDim2.fromOffset(0,0),UDim2.new(1,0,0,42),C.panel,.10);round(title,14);title.Active=true
  frame(f,UDim2.fromOffset(10,42),UDim2.new(1,-20,0,1),C.line,.65)
  local glyph=label(title,dockNames[id] or "◈",UDim2.fromOffset(13,0),UDim2.fromOffset(27,42),17);glyph.TextColor3=C.accent
+ if id=="browser" then glyph.Text="";uiIcon(glyph,"moon",C.accent,21) end
  local text=label(title,a.name,UDim2.fromOffset(43,0),UDim2.new(1,-155,1,0),14);text.TextColor3=C.ink
  button(title,"—",UDim2.new(1,-105,0,5),UDim2.fromOffset(29,27),function() minimize(w) end)
  button(title,"□",UDim2.new(1,-72,0,5),UDim2.fromOffset(29,27),function() maximize(w) end)
@@ -434,7 +490,7 @@ apps.kitty={name="Kitty  /  Terminal",short=">_",width=500,height=326,build=func
   elseif cmd=="echo" then line(args)
   elseif cmd=="clear" then log.Text=""
   elseif cmd=="history" then line(table.concat(history,"\n"))
-  elseif cmd=="neofetch" then line("AETHER OS 0.7\nAZR Kernel / Luau\nShell: unified glass bar\nDisk: virtual / RAM\nKitty: command interpreter")
+  elseif cmd=="neofetch" then line("AETHER OS 0.8\nAZR Kernel / Luau\nShell: unified glass bar\nDisk: virtual / RAM\nKitty: command interpreter")
   elseif cmd=="open" then if apps[args] then openApp(args) else line("Apps: kitty, files, browser, settings, tasks") end
   else line("Unknown command: "..cmd) end
   prompt.Text="azr:"..cwd.." $"
@@ -442,7 +498,7 @@ apps.kitty={name="Kitty  /  Terminal",short=">_",width=500,height=326,build=func
  end
  button(body,"Run",UDim2.new(1,-64,1,-35),UDim2.fromOffset(64,35),run)
  entry.FocusLost:Connect(function(enter) if enter then run() end end)
- line("AZR Kernel 0.7  ·  Kitty Terminal")
+ line("AZR Kernel 0.8  ·  Kitty Terminal")
  line("Type help to list virtual commands.")
 end}
 apps.files={name="AZR Files",short="Files",width=430,height=340,build=function(body,w)
@@ -734,21 +790,24 @@ apps.browser={name="Lunar  /  Browser",short="Browser",width=690,height=480,buil
  local tabs={};local selected=1;local nextId=0
  local bookmarks={["aether://home"]=true,["aether://docs"]=true}
  local tabBar=make("ScrollingFrame",body,{Position=UDim2.fromOffset(0,0),Size=UDim2.new(1,-42,0,34),BackgroundTransparency=1,BorderSizePixel=0,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.X,ScrollingDirection=Enum.ScrollingDirection.X,ScrollBarThickness=2})
- local plus=button(body,"+",UDim2.new(1,-36,0,0),UDim2.fromOffset(36,32))
+ local plus=iconButton(body,"plus",UDim2.new(1,-36,0,0),UDim2.fromOffset(36,32))
  local nav=frame(body,UDim2.fromOffset(0,40),UDim2.new(1,0,0,36),C.panel,1)
- local back=button(nav,"‹",UDim2.fromOffset(0,0),UDim2.fromOffset(30,34))
- local forward=button(nav,"›",UDim2.fromOffset(34,0),UDim2.fromOffset(30,34))
- local reload=button(nav,"↻",UDim2.fromOffset(68,0),UDim2.fromOffset(30,34))
- local home=button(nav,"⌂",UDim2.fromOffset(102,0),UDim2.fromOffset(30,34))
+ local back=iconButton(nav,"back",UDim2.fromOffset(0,0),UDim2.fromOffset(30,34))
+ local forward=iconButton(nav,"forward",UDim2.fromOffset(34,0),UDim2.fromOffset(30,34))
+ local reload=iconButton(nav,"reload",UDim2.fromOffset(68,0),UDim2.fromOffset(30,34))
+ local home=iconButton(nav,"home",UDim2.fromOffset(102,0),UDim2.fromOffset(30,34))
  local address=make("TextBox",nav,{Position=UDim2.fromOffset(138,0),Size=UDim2.new(1,-216,0,34),BackgroundColor3=C.bg,TextColor3=C.ink,PlaceholderColor3=C.muted,TextSize=13,Font=Enum.Font.GothamMedium,ClearTextOnFocus=false,Text="",PlaceholderText="Search AETHER or enter address",TextXAlignment=Enum.TextXAlignment.Left,BorderSizePixel=0})
  round(address,10);pad(address,8)
- local star=button(nav,"☆",UDim2.new(1,-72,0,0),UDim2.fromOffset(32,34))
- local go=button(nav,"Go",UDim2.new(1,-36,0,0),UDim2.fromOffset(36,34))
+ local star=iconButton(nav,"star",UDim2.new(1,-72,0,0),UDim2.fromOffset(32,34))
+ local go=iconButton(nav,"go",UDim2.new(1,-36,0,0),UDim2.fromOffset(36,34))
  local page=make("ScrollingFrame",body,{Position=UDim2.fromOffset(0,84),Size=UDim2.new(1,0,1,-108),BackgroundColor3=C.bg,BackgroundTransparency=.08,BorderSizePixel=0,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollingDirection=Enum.ScrollingDirection.Y,ScrollBarThickness=3})
  round(page,12)
  local status=label(body,"LOCAL BROWSER",UDim2.new(0,4,1,-20),UDim2.new(1,-8,0,20),10);status.TextColor3=C.muted
  local render,drawTabs,navigate,newTab
  local pageOrder=0
+ local renderSerial=0
+ local httpCache={}
+ local pendingHTTP={}
  local function normalize(raw)
   raw=raw:match("^%s*(.-)%s*$") or ""
   if raw=="" then return "aether://home" end
@@ -777,17 +836,19 @@ apps.browser={name="Lunar  /  Browser",short="Browser",width=690,height=480,buil
  }
  render=function(resetScroll)
   local tab,url=current();if not tab then return end
+  renderSerial+=1;local serial=renderSerial
   if resetScroll then page.CanvasPosition=Vector2.zero end
   page:ClearAllChildren();pageOrder=0;pad(page,16)
   make("UIListLayout",page,{Padding=UDim.new(0,9),SortOrder=Enum.SortOrder.LayoutOrder})
-  address.Text=url;star.Text=bookmarks[url] and "★" or "☆"
-  back.TextColor3=tab.index>1 and C.ink or C.muted
-  forward.TextColor3=tab.index<#tab.history and C.ink or C.muted
+  address.Text=url
+  uiIcon(star,bookmarks[url] and "starOn" or "star",bookmarks[url] and C.accent or C.ink,18)
+  uiIcon(back,"back",tab.index>1 and C.ink or C.muted,18)
+  uiIcon(forward,"forward",tab.index<#tab.history and C.ink or C.muted,18)
   status.Text="LOCAL  /  "..url
   if url=="aether://home" then
    tab.title="New tab";block("A E T H E R   L U N A R",24,C.accent)
    block("Search local pages, browse virtual files, or enter aether:// addresses.",14,C.muted)
-   link("First Light · HTML/CSS demo","file:///home/lunar.html");link("Documentation","aether://docs");link("Virtual disk / home","file:///home");link("Bookmarks","aether://bookmarks");link("About Lunar","aether://about")
+   link("First Light · HTML/CSS demo","file:///home/lunar.html");link("HTTPS test · Example Domain","https://example.com/");link("Documentation","aether://docs");link("Virtual disk / home","file:///home");link("Bookmarks","aether://bookmarks");link("About Lunar","aether://about")
   elseif url=="aether://docs" then
    tab.title="Documentation";block("AZR Documentation",23,C.accent)
    block("Navigate with Back, Forward and Reload. Open a new tab with +. Use the star to bookmark a page.")
@@ -798,7 +859,7 @@ apps.browser={name="Lunar  /  Browser",short="Browser",width=690,height=480,buil
   elseif url=="aether://about" then
    tab.title="About";block("Lunar Browser 0.1",23,C.accent)
    block("A native document browser for AETHER OS. Tabs, history, local search, bookmarks, and the AZR virtual filesystem.")
-   block("Local HTML and a subset of CSS are supported. External HTTP pages, JavaScript, forms and web login are not implemented.",14,C.muted)
+   block("Local HTML and basic CSS are supported. HTTPS test requires the Studio server bridge. JavaScript, forms and web login are not implemented.",14,C.muted)
   elseif url=="aether://bookmarks" then
    tab.title="Bookmarks";block("Bookmarks",23,C.accent)
    local keys={};for k in pairs(bookmarks) do table.insert(keys,k) end;table.sort(keys)
@@ -843,11 +904,50 @@ apps.browser={name="Lunar  /  Browser",short="Browser",width=690,height=480,buil
      else block("Parse error: "..tostring(root),14,C.muted) end
     else local b=block(record.data or "",14);b.Font=Enum.Font.Code end
    end
+  elseif url=="https://example.com/" or url=="https://example.com" then
+   local key="https://example.com/"
+   local response=httpCache[key]
+   if response and response.ok then
+    local ok,doc,info=pcall(LunarEngine.document,response.body)
+    if ok then
+     local rendered,err=pcall(LunarEngine.render,doc,page,function(href)
+      if href==key or href=="https://example.com" then navigate(key) end
+     end)
+     if rendered then tab.title=info.title or "Example Domain";status.Text=("HTTPS  /  %d  ·  %d nodes"):format(response.status,info.nodes)
+     else block("Render error: "..tostring(err),14,C.muted) end
+    else block("Parse error: "..tostring(doc),14,C.muted) end
+   elseif response then
+    tab.title="Connection error";block("HTTPS connection failed",23,C.accent);block(response.error or "Request failed",14,C.muted);status.Text="HTTPS  /  Error"
+   else
+    local bridge=game:GetService("ReplicatedStorage"):FindFirstChild("LunarHTTPS")
+    if not bridge or not bridge:IsA("RemoteFunction") then
+     tab.title="Bridge offline";block("HTTPS bridge not installed",23,C.accent)
+     block("Install LunarHTTPS.server.luau in ServerScriptService of your own Studio place and enable HTTP Requests.",14,C.muted)
+     status.Text="HTTPS  /  Bridge offline"
+    else
+     tab.title="Loading";block("Connecting securely…",23,C.accent);status.Text="HTTPS  /  Connecting"
+     if not pendingHTTP[key] then
+      pendingHTTP[key]=true
+      task.spawn(function()
+       local ok,result=pcall(function() return bridge:InvokeServer(key) end)
+       pendingHTTP[key]=nil
+       if not w.frame.Parent then return end
+       if not ok or type(result)~="table" then result={ok=false,error="Server bridge unavailable"} end
+       if result.ok and (type(result.body)~="string" or #result.body>65536 or type(result.status)~="number") then result={ok=false,error="Invalid response"} end
+       httpCache[key]=result
+       local _,now=current()
+       if now==key or now=="https://example.com" then
+        if Input:GetFocusedTextBox()~=address then render(true) end
+       end
+      end)
+     end
+    end
+   end
   else
-   tab.title="Unavailable";block("External page unavailable",23,C.accent)
-   block("Lunar currently renders local AETHER documents only. It does not fetch or execute external websites.",14,C.muted)
-   block(url,13);link("Return home","aether://home")
-   status.Text="OFFLINE  /  External web unavailable"
+   tab.title="Unavailable";block("Address not supported",23,C.accent)
+   block("This HTTPS prototype allows only the Example Domain test page. Other remote sites and insecure HTTP are not enabled.",14,C.muted)
+   block(url,13);link("HTTPS test","https://example.com/");link("Return home","aether://home")
+   status.Text="HTTPS  /  Address not allowed"
   end
   drawTabs()
  end
@@ -858,7 +958,7 @@ apps.browser={name="Lunar  /  Browser",short="Browser",width=690,height=480,buil
    local t=frame(tabBar,UDim2.new(),UDim2.fromOffset(145,30),if i==selected then C.line else C.button);round(t,9);t.LayoutOrder=i
    local b=button(t,tab.title or "New tab",UDim2.fromOffset(0,0),UDim2.new(1,-26,1,0),function() selected=i;render(true) end)
    b.TextTruncate=Enum.TextTruncate.AtEnd;b.BackgroundTransparency=.2
-   local x=button(t,"×",UDim2.new(1,-25,0,1),UDim2.fromOffset(24,28),function()
+   local x=iconButton(t,"close",UDim2.new(1,-25,0,1),UDim2.fromOffset(24,28),function()
     if #tabs==1 then tabs[1].history={"aether://home"};tabs[1].index=1
     else table.remove(tabs,i);if i<selected then selected-=1 end;selected=math.clamp(selected,1,#tabs) end
     render(true)
@@ -885,7 +985,7 @@ apps.browser={name="Lunar  /  Browser",short="Browser",width=690,height=480,buil
  plus.Activated:Connect(newTab)
  back.Activated:Connect(function() local t=current();if t.index>1 then t.index-=1;render(true) end end)
  forward.Activated:Connect(function() local t=current();if t.index<#t.history then t.index+=1;render(true) end end)
- reload.Activated:Connect(function() render(true) end)
+ reload.Activated:Connect(function() local _,u=current();if u=="https://example.com/" or u=="https://example.com" then httpCache["https://example.com/"]=nil end;render(true) end)
  home.Activated:Connect(function() navigate("aether://home") end)
  go.Activated:Connect(function() navigate(address.Text) end)
  address.FocusLost:Connect(function(enter) if enter then navigate(address.Text) end end)
@@ -931,7 +1031,8 @@ for _,id in ipairs({"kitty","files","browser","settings","tasks"}) do
  local b=button(dock,apps[id].short,UDim2.new(),UDim2.new(.24,-4,0,34),function()
   local w=windows[id]
   if w and w.frame.Visible and active==id then minimize(w) else openApp(id) end
- end);b.Text=dockNames[id];b.TextSize=19;b.Size=UDim2.new(.20,-5,0,39);dockButtons[id]=b
+ end);b.Text=if id=="browser" then "" else dockNames[id];b.TextSize=19;b.Size=UDim2.new(.20,-5,0,39);dockButtons[id]=b
+ if id=="browser" then uiIcon(b,"moon",C.accent,22) end
  local dot=frame(b,UDim2.new(.5,-7,1,-5),UDim2.fromOffset(14,3),C.accent);dot.Name="Indicator";dot.Visible=false;round(dot,3)
 end
 local popup=nil
@@ -977,7 +1078,8 @@ local function showMenu(system)
    local q=search.Text:lower()
    for i,id in ipairs({"kitty","files","browser","settings","tasks"}) do
     if q=="" or (apps[id].name.." "..id):lower():find(q,1,true) then
-     local b=button(results,(dockNames[id] or "").."   "..apps[id].name,UDim2.new(),UDim2.new(),function() hidePopup();openApp(id) end)
+     local b=button(results,if id=="browser" then "Lunar Browser" else (dockNames[id] or "").."   "..apps[id].name,UDim2.new(),UDim2.new(),function() hidePopup();openApp(id) end)
+     if id=="browser" then local m=uiIcon(b,"moon",C.accent,18);m.Position=UDim2.new(0,16,.5,0) end
      b.LayoutOrder=i;b.TextWrapped=true
     end
    end
