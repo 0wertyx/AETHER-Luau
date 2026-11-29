@@ -1,63 +1,171 @@
--- Approved cosmetic assets. No client-side asset insertion or remote code.
-local R=game:GetService("ReplicatedStorage")
+-- Cosmetic-only mesh renderer using Roblox's public EditableMesh API.
+local AS=game:GetService("AssetService")
 local M={}
 M.assets={
- Kagune={name="Rinkaku",id=72424530384615,animation=129984885258349,kind="kagune",width=6.5},
- Seraphim={name="Seraphim",id=121270702650629,animation=112490194749947,kind="wing",width=7.5},
- Astral={name="Astral",id=81708644718018,animation=80790108421017,kind="wing",width=7.5},
- Celestial={name="Celestial",id=135814067004914,animation=110277042892178,kind="halo",width=2.5},
- Stellaris={name="Stellaris",id=105688992666207,animation=101872443563913,kind="halo",width=2.7},
+ Kagune={meshes={117933271242857,122627311431805,110410381876737,95203210976821},textures={120936962721821,111975064885934},slots={1,1,2,2},kind="kagune"},
+ Seraphim={meshes={112388478349946,101993062718322,118001768610371},textures={93388763384369,139512593285820,123029710775444},kind="wing"},
+ Astral={meshes={72173636306529,122392467471000,108501447915612},textures={96795876133551,82904280335342,84812853778034},kind="wing"},
+ Celestial={meshes={91719470021815,128301832817466,77837394673643},textures={128898274773035,123504209228870,77812877126251},kind="halo"},
+ Stellaris={meshes={111373343447205,119251548847198,77671796167696},textures={96475374422825,117005688371411,7440423303140},kind="halo"},
+ ["Phoenix"]={meshes={74138024613830,75765317484471,90856920858115},textures={72231602440475,140164769933175,139325802829510},kind="wing"},
+ ["Raven"]={meshes={111515422632348,111272723386278,104630685414904},textures={70451933981342,122446247324479,91488565823230},kind="wing"},
+ ["Butterfly"]={meshes={95582489521621,133109666128928,134666878128662},textures={123011944757227,91779387235243,75494479885417},kind="wing"},
+ ["Crystal Wing"]={meshes={96192866558238,127662974953105,106434860079975},textures={112471931039485,105047508679344,91044943282852},kind="wing"},
+ ["Crown"]={meshes={86056850731869,131479326349197,81802360391686},textures={140189849058040,90375983895490,78556682615489},kind="halo"},
+ ["Eclipse"]={meshes={108625115850592,133260259020260,74023831300180},textures={126654568208788,116819015769760,122925467579339},kind="halo"},
+ ["Orbitals"]={meshes={125661136252203,91226304203372,111031547823674},textures={98043898308709,91853338352686,83836233870065},kind="halo"},
+ ["Starfall"]={meshes={118931825114679,133695455969902,127201560892492},textures={105920818057516,76653719795423,134642220671524},kind="halo"},
 }
+local widths={Kagune=6.5,Seraphim=7.5,Astral=7.5,Phoenix=7.5,Raven=7.5,Butterfly=7.5,["Crystal Wing"]=7.5,Celestial=2.5,Stellaris=2.7,Crown=2.5,Eclipse=2.7,Orbitals=2.7,Starfall=2.7}
+for name,def in pairs(M.assets) do
+ def.name=if name=="Kagune" then "Rinkaku" else name
+ def.width=widths[name]
+ def.yaw=if def.kind=="halo" then 0 else 180
+end
+local function rig(mesh,part,center,index,kind)
+ local ids=mesh:GetBones()
+ local data,instances,visiting={},{},{}
+ local root,base
+ for _,id in ipairs(ids) do
+  local cf=mesh:GetBoneCFrame(id)
+  local name=mesh:GetBoneName(id)
+  data[id]={cf=CFrame.new(cf.Position-center)*cf.Rotation,name=name,parent=mesh:GetBoneParent(id)}
+  if name=="FX_Root" then root=id end
+  if name:match("_Bone_01$") then base=id end
+ end
+ local built={}
+ local function add(id)
+  if instances[id] then return instances[id] end
+  assert(not visiting[id],"bone hierarchy cycle");visiting[id]=true
+  local d=data[id];local parent=part;local cf=d.cf;local depth=0
+  if data[d.parent] and d.parent~=id then
+   parent=add(d.parent);cf=data[d.parent].cf:ToObjectSpace(d.cf);depth=data[d.parent].depth+1
+  end
+  d.depth=depth
+  local bone=Instance.new("Bone");bone.Name=d.name;bone.CFrame=cf;bone.Parent=parent;instances[id]=bone;visiting[id]=nil
+  if depth>0 then table.insert(built,{bone=bone,name=d.name,depth=depth,phase=index*.9+depth*.55}) end
+  return bone
+ end
+ for _,id in ipairs(ids) do add(id) end
+ local originId=kind=="kagune" and (base or root) or root
+ if not originId then
+  for _,id in ipairs(ids) do if data[id].depth==0 then originId=id;break end end
+ end
+ assert(originId,"missing mesh root")
+ return built,data[originId].cf.Position,#ids
+end
+
+local cache={}
+local function discard(e)
+ if e.model then e.model:Destroy();e.model=nil end
+ for _,m in ipairs(e.meshes) do pcall(function() m:Destroy() end) end
+ table.clear(e.meshes)
+end
+local function trim(keep)
+ local idle={}
+ for def,e in pairs(cache) do
+  if def~=keep and not e.loading and e.refs==0 and e.model then
+   table.insert(idle,{def=def,e=e})
+  end
+ end
+ table.sort(idle,function(a,b) return a.e.touched<b.e.touched end)
+ while #idle>2 do
+  local oldest=table.remove(idle,1)
+  discard(oldest.e);cache[oldest.def]=nil
+ end
+end
+local function request(def)
+ local e=cache[def]
+ if e then e.touched=os.clock();return e end
+ e={loading=true,refs=0,touched=os.clock(),meshes={}}
+ cache[def]=e
+ trim(def)
+ task.spawn(function()
+  local model=Instance.new("Model")
+  model.Name=def.name
+  local ok,err=pcall(function()
+   for i,id in ipairs(def.meshes) do
+    local mesh=AS:CreateEditableMeshAsync(Content.fromAssetId(id),{FixedSize=true})
+    assert(mesh,"EditableMesh memory budget exhausted")
+    table.insert(e.meshes,mesh)
+    local part=AS:CreateMeshPartAsync(Content.fromObject(mesh),{CollisionFidelity=Enum.CollisionFidelity.Box})
+    assert(part,"MeshPart unavailable")
+    part.Parent=model
+    part.Name="Mesh_"..i;part.Anchored=true;part.CanCollide=false;part.CanTouch=false;part.CanQuery=false
+    part.Massless=true;part.CastShadow=false
+    part:SetAttribute("AetherEmissive",false)
+    part.Size=mesh:GetSize()
+    local _,base=rig(mesh,part,mesh:GetCenter(),i,def.kind)
+    local anchor=Vector3.zero
+    if def.kind=="kagune" then anchor=Vector3.new((i%2==0 and 1 or -1)*.12,i<=2 and .08 or -.08,0) end
+    part.CFrame=CFrame.new(anchor-base)
+    part.Color=Color3.new(1,1,1)
+    part.TextureID="rbxassetid://"..tostring(def.textures[def.slots and def.slots[i] or i])
+   end
+   model.WorldPivot=CFrame.identity
+  end)
+  if ok then e.model=model
+   print("[AETHER MESH] READY",def.name,#def.meshes)
+  else
+   model:Destroy();discard(e);e.error=tostring(err)
+   warn("[AETHER MESH] FAIL",def.name,e.error)
+  end
+  e.loading=false;e.touched=os.clock()
+  trim(def)
+ end)
+ return e
+end
 function M.template(style,kind)
  local def=M.assets[style]
- if not def or (kind=="halo")~=(def.kind=="halo") then return nil,nil end
- local folder=R:FindFirstChild("AetherCosmeticAssets")
- local model=folder and folder:FindFirstChild(def.name)
- if not (model and model:IsA("Model")) then model=nil end
- return def,model
+ if not def or (kind=="halo")~=(def.kind=="halo") then return nil,nil,nil end
+ local e=request(def)
+ return def,e.model,if e.error then "Mesh unavailable: "..def.name elseif e.loading then "Loading "..def.name.."..." else nil
 end
 function M.clone(template,def,parent)
+ local e=cache[def]
+ if not e or e.model~=template or not template then return nil end
  local model=template:Clone()
  local parts,bones={},{}
- local rootBone=nil
  for _,o in model:GetDescendants() do
-  if not o.Parent then continue end
-  if o:IsA("LuaSourceContainer") or o:IsA("Animator") or o:IsA("AnimationController") or o:IsA("Humanoid") or o:IsA("JointInstance") or o:IsA("Constraint") then o:Destroy()
-  elseif o:IsA("BasePart") then
-   o.Anchored=true;o.CanCollide=false;o.CanTouch=false;o.CanQuery=false;o.Massless=true;o.CastShadow=false
-   o:SetAttribute("AetherEmissive",false)
-   table.insert(parts,o)
-  elseif o:IsA("Bone") then
-   o.Transform=CFrame.identity
-   table.insert(bones,o)
-   if not rootBone and o.Name=="FX_Root" then rootBone=o end
+  if o:IsA("BasePart") then table.insert(parts,o)
+  elseif o:IsA("Bone") and o.Parent and o.Parent:IsA("Bone") then
+   local name=o.Name
+   local _,seg=name:match("Tendril_(%d+)_Bone_(%d+)")
+   local tail=tonumber(name:match("Tendril_(%d+)")) or 1
+   local side=if name:lower():find("left",1,true) then -1 elseif name:lower():find("right",1,true) then 1 else 0
+   local depth=0;local p=o
+   while p:IsA("Bone") do depth+=1;p=p.Parent end
+   table.insert(bones,{bone=o,seg=tonumber(seg) or depth,tail=tail,side=side,depth=depth,ring=tonumber(name:match("Ring_(%d+)"))})
   end
  end
  if #parts==0 then model:Destroy();return nil end
- local cf,size=model:GetBoundingBox()
- local pivot=model:GetPivot()
- local origin=if rootBone then rootBone.WorldPosition else cf.Position
- local originalScale=model:GetScale()
- local record={model=model,def=def,parts=parts,bones=bones,scale0=originalScale,
-  width0=math.max(.001,size.X),origin0=pivot:PointToObjectSpace(origin),lastScale=nil}
+ local _,size=model:GetBoundingBox()
+ e.refs+=1
+ local released=false
+ local function release()
+  if released then return end
+  released=true;e.refs=math.max(0,e.refs-1);e.touched=os.clock()
+  task.defer(function() trim(nil) end)
+ end
+ model.Destroying:Connect(release)
  model.Name="AetherMesh_"..def.name
  model.Parent=parent
- return record
+ return {model=model,def=def,parts=parts,bones=bones,scale0=model:GetScale(),width0=math.max(.001,size.X),
+  release=release,lastScale=nil,lastPose=nil}
 end
 function M.step(record,char,body,head,s,time,walk)
  local def=record.def
  local model=record.model
+ if not model.Parent then return end
  local halo=def.kind=="halo"
  local bodyScale=math.clamp(body.Size.X/2,.65,1.5)
  local factor=if halo then (s.haloRadius or 88)/88 else (s.wingSpan or 100)/100*bodyScale
  local scale=math.clamp(def.width/record.width0*factor,.05,20)
  if not record.lastScale or math.abs(record.lastScale-scale)>.0001 then
-  model:ScaleTo(record.scale0*scale)
-  record.lastScale=scale
+  model:ScaleTo(record.scale0*scale);record.lastScale=scale;record.lastTarget=nil
  end
  local still=s.reduce==true
  local phase=if still then 0 else time
- local move=if still then 0 else walk
  local target
  if halo then
   local y=math.max(head.Size.Y*.5+.35,(s.haloHeight or 105)/100)
@@ -69,40 +177,36 @@ function M.step(record,char,body,head,s,time,walk)
  else
   target=body.CFrame*CFrame.new(0,body.Size.Y*.12,body.Size.Z*.5+.04)
  end
- local yaw=tonumber(model:GetAttribute("AetherYawDegrees")) or 0
- target=target*CFrame.Angles(0,math.rad(yaw),0)
- model:PivotTo(target*CFrame.new(-record.origin0*scale))
- for _,bone in record.bones do
-  local name=bone.Name
+ target=target*CFrame.Angles(0,math.rad(def.yaw),0)
+ if target~=record.lastTarget then model:PivotTo(target);record.lastTarget=target end
+ local hz=60
+ local now=os.clock()
+ local changed=record.still~=still
+ if not changed and (still or (record.lastPose and now-record.lastPose<1/hz)) then return end
+ record.still=still
+ if changed or not record.lastPose then record.lastPose=now
+ else record.lastPose=now-((now-record.lastPose)%(1/hz)) end
+ local speed=if halo then (s.haloSpin or 75)/75 else (s.wingBeat or 90)/90
+ local motion=(s.sketchMotion or 70)/70
+ local move=if s.wingWalk==false then 0 else walk
+ for _,r in ipairs(record.bones) do
   local tf=CFrame.identity
   if not still then
    if def.kind=="kagune" then
-    local tail,seg=name:match("Tendril_(%d+)_Bone_(%d+)")
-    if tail then
-     local i,j=tonumber(tail),tonumber(seg)
-     local q=phase*2.2+i*1.37-j*.58
-     local amp=(.055+j*.012)*(1+move*.45)*(s.sketchMotion or 70)/70
-     tf=CFrame.Angles(math.sin(q)*amp,math.cos(q*.81+i)*amp*.72,math.sin(q*.63)*amp*.38)
-    end
+    local q=phase*2.2*speed+r.tail*1.37-r.seg*.58
+    local amp=(.055+r.seg*.012)*(1+move*.45)*motion
+    tf=CFrame.Angles(math.sin(q)*amp,math.cos(q*.81+r.tail)*amp*.72,math.sin(q*.63)*amp*.38)
    elseif halo then
-    local ring=tonumber(name:match("Ring_(%d+)_Bone"))
-    if ring then
-     local speed=(s.haloSpin or 75)/75
-     tf=CFrame.Angles(0,phase*speed*(if ring%2==0 then -.48 else .32),0)
-    end
-   else
-    local side=if name:match("^Left_") then -1 elseif name:match("^Right_") then 1 else 0
-    local layer=tonumber(name:match("Layer(%d+)"))
-    if side~=0 then
-     local speed=(s.wingBeat or 90)/90
-     local q=phase*2*speed-(layer or 0)*.34
-     local amp=(if layer then .035 else .14)*(s.sketchMotion or 70)/70
-     local sweep=if layer then 0 else math.rad(s.wingSweep or 24)*.25
-     tf=CFrame.Angles(math.sin(q+.4)*amp*.35,side*(math.sin(q)*amp+sweep),side*math.sin(q*.8)*amp*.4)
-    end
+    local q=phase*speed*(if (r.ring or r.depth)%2==0 then -.48 else .32)
+    tf=CFrame.Angles(0,q,0)
+   elseif r.side~=0 then
+    local q=phase*2*speed-(r.depth-1)*.34
+    local amp=(if r.depth>2 then .035 else .14)*motion
+    local sweep=if r.depth>2 then 0 else math.rad(s.wingSweep or 24)*.25
+    tf=CFrame.Angles(math.sin(q+.4)*amp*.35,r.side*(math.sin(q)*amp+sweep),r.side*math.sin(q*.8)*amp*.4)
    end
   end
-  bone.Transform=tf
+  r.bone.Transform=tf
  end
 end
 return M

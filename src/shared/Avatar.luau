@@ -138,6 +138,8 @@ function A.new(parent,preview)
  },A)
 end
 function A:clear()
+ if self.meshWing and self.meshWing.release then self.meshWing.release() end
+ if self.meshHalo and self.meshHalo.release then self.meshHalo.release() end
  if self.scope then self.scope:clear();self.scope=nil end
  self.root=nil;self.highlight=nil;self.emitter=nil;self.trail=nil;self.light=nil;self.neonEnergy=0;self.neonHP=nil
  self.meshWing=nil;self.meshHalo=nil;self.meshWingTemplate=nil;self.meshHaloTemplate=nil;self.meshStatus=nil
@@ -151,10 +153,11 @@ function A:add(partInstance)
  return partInstance
 end
 function A:bind(char,body,head,s)
- local wd,wt=Meshes.template(if s.wings then s.wingStyle else nil,"wing")
- local hd,ht=Meshes.template(if s.halo then s.haloStyle else nil,"halo")
+ local wd,wt,ws=Meshes.template(if char and body and head and s.wings then s.wingStyle else nil,"wing")
+ local hd,ht,hs=Meshes.template(if char and body and head and s.halo then s.haloStyle else nil,"halo")
+ local status=if ws and hs then ws.." / "..hs else ws or hs
  local sameTemplates=self.meshWingTemplate==wt and self.meshHaloTemplate==ht
- if self.bindSettings==s and self.bindBody==body and self.bindHead==head and sameTemplates and (not self.root or self.root.Parent) then return end
+ if self.bindSettings==s and self.bindBody==body and self.bindHead==head and sameTemplates and (not self.root or self.root.Parent) then self.meshStatus=status;return end
  local wdetail=s.wingDetail or "High";local hdetail=s.haloDetail or "High"
  local v2Key={};local hasV2=false
  for i in S.haloV2Styles do local k="haloV2"..i
@@ -166,17 +169,17 @@ function A:bind(char,body,head,s)
   if self.root then self:clear() end
   self.bindSettings=s;self.bindBody=body;self.bindHead=head;return
  end
- if self.key==key and self.char==char and self.bindBody==body and self.bindHead==head and sameTemplates and self.root and self.root.Parent then self.bindSettings=s;return end
+ if self.key==key and self.char==char and self.bindBody==body and self.bindHead==head and sameTemplates and self.root and self.root.Parent then self.bindSettings=s;self.meshStatus=status;return end
  self:clear()
  self.bindSettings=s;self.bindBody=body;self.bindHead=head
  self.key=key;self.char=char;self.scope=U.scope()
  self.root=self.scope:add(U.new("Folder",{Name="AetherAvatarFX"},self.parent))
  self.paintAt=-1
- self.meshWingTemplate=wt;self.meshHaloTemplate=ht
+ self.meshWingTemplate=wt;self.meshHaloTemplate=ht;self.meshStatus=status
  local function attachMesh(def,template)
   if not def then return nil end
   local mesh=template and Meshes.clone(template,def,self.root)
-  if not mesh then self.meshStatus="Model unavailable: "..def.name;return nil end
+  if not mesh then self.meshStatus=self.meshStatus or ("Model unavailable: "..def.name);return nil end
   for _,p in mesh.parts do table.insert(self.parts,p) end
   return mesh
  end
