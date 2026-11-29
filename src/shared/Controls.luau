@@ -2091,7 +2091,7 @@ function UI:buildQuick()
  end
  -- General camera and reticle settings share the same persisted values as Interface.
  q:title("CAMERA","camera")
- for _,k in {"cameraMode","fov","shoulder","cameraHeight","radius","orbitSpeed","follow"} do q:control(k) end
+ for _,k in {"cameraMode","fov","shoulder","cameraHeight","radius","orbitSpeed","follow","cameraThrough","cameraThroughFade"} do q:control(k) end
  q:title("SHIFT LOCK","lock")
  for _,k in {"lockKey","blockShift","lockReticle","cross","crossScale","crossAlpha","reticleSize","reticleStroke","reticleColor","reticleRainbow","reticleMotion","reticleSpeed","reticleNeon","reticleGlow","reticleGlowRadius","reticleGlowPulse"} do q:control(k) end
  -- Existing game-specific sections remain unchanged.
