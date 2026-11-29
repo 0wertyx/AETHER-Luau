@@ -3386,7 +3386,8 @@ local function frame(dt, now)
         for k,v in app.cues.overrides do styled[k] = v end
     end
     result.editingHUD=app.editingHUD==true
-    result.shiftLock=view.shiftReticleActive==true and not ui.opened and not app.editingHUD and app.mode=="Game"
+    result.reticleAvailable=not ui.opened and not app.editingHUD and app.mode=="Game"
+    result.shiftLock=view.shiftReticleActive==true and result.reticleAvailable
     -- A menu animation fault must not prevent the HUD from laying out.
     local hudOK,hudError=pcall(hud.step,hud,styled,result,dt)
     if not hudOK and app.hudLayoutError~=hudError then app.hudLayoutError=hudError;app:log("HUD",hudError) elseif hudOK then app.hudLayoutError=nil end
