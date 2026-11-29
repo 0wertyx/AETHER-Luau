@@ -5022,10 +5022,24 @@ function M.runtimePose(config,t,state,airTime,rigType)
   result[key]=CFrame.new(p[i].v*config.origin*config.intensity)*qframe(qslerp(ident,p[i].q,config.intensity))
  end
  local tilt=if name=="Godly Aura" then 9 else 0
- if name=="Cartwheel Flow" and (state=="Walk" or state=="Run") then
-  result.Root=angle(0,0,t*240)*result.Root
+ if not config.liveSafe then
+  if name=="Cartwheel Flow" and (state=="Walk" or state=="Run") then
+   result.Root=angle(0,0,t*240)*result.Root
+  else
+   result.Root=angle(spin+tilt,0,0)*result.Root
+  end
  else
-  result.Root=angle(spin+tilt,0,0)*result.Root
+  -- Keep authored limb movement but bound the live torso pose in body axes.
+  -- The viewport and animation exporter retain the full choreography.
+  local function bounded(cf,limit,offset)
+   local x,y,z=cf:ToOrientation()
+   local p=cf.Position
+   local r=math.rad(limit)
+   return CFrame.new(Vector3.new(math.clamp(p.X,-offset,offset),math.clamp(p.Y,-offset,offset),math.clamp(p.Z,-offset,offset)))
+    *CFrame.fromOrientation(math.clamp(x,-r,r),math.clamp(y,-r,r),math.clamp(z,-r,r))
+  end
+  local limit=if airborne then 12 elseif state=="Run" then 10 else 7
+  result.Root=bounded(result.Root,limit,.08)
  end
  local hover=if name=="Godly Aura" then .18+.045*math.sin(t*tau/3.6) else (profile(name).hover or 0)
  if name=="Harpy Glide" then hover=0 end
@@ -5035,6 +5049,11 @@ function M.runtimePose(config,t,state,airTime,rigType)
   hover+=profile(name).bob*math.abs(math.sin(t*profile(name).cadence))
  end
  if rigType==Enum.HumanoidRigType.R15 then M.retargetR15(result,name,t,state,config.intensity) end
+ if config.liveSafe and result.Waist then
+  local x,y,z=result.Waist:ToOrientation()
+  local r=math.rad(7)
+  result.Waist=CFrame.fromOrientation(math.clamp(x,-r,r),math.clamp(y,-r,r),math.clamp(z,-r,r))
+ end
  return result,hover*config.intensity
 end
 local function part1(m) return select(2,M.jointFrames(m)) end
@@ -9798,6 +9817,15 @@ function W:liveStep(character,s,dt)
  if hs==Enum.HumanoidStateType.Seated or hs==Enum.HumanoidStateType.Dead or hs==Enum.HumanoidStateType.Physics or hs==Enum.HumanoidStateType.Ragdoll or hs==Enum.HumanoidStateType.FallingDown or hs==Enum.HumanoidStateType.PlatformStanding or hs==Enum.HumanoidStateType.GettingUp then
   self:releasePhysicalLift();self:stopReplicated();table.clear(self.livePose);self.liveStyle=nil;self.liveState=nil;self.liveWasAir=false;self.liveTransition=nil;return
  end
+ -- Let the engine's native traversal animation own all joints while climbing/swimming.
+ -- This also clears the previous custom pose before the next state is entered.
+ if hs==Enum.HumanoidStateType.Climbing or hs==Enum.HumanoidStateType.Swimming then
+  self:releasePhysicalLift();self:stopReplicated()
+  table.clear(self.livePose);self.liveFrom=nil;self.liveStyle=nil;self.liveState=nil
+  self.liveWasAir=false;self.liveAir=0;self.liveTime=0;self.liveTransition=nil
+  self.peerTargets=nil;self.airTiltAngles=Vector2.zero
+  return
+ end
  dt=math.clamp(dt,0,.1)
  self.liveRetry+=dt
  if self.liveRetry>=.35 then
@@ -9816,7 +9844,10 @@ function W:liveStep(character,s,dt)
   elseif isRun then "Run" else "Walk"
  local movementSpeed=if state=="Climb" then math.abs(v.Y) elseif state=="Swim" then v.Magnitude else horizontal
  local air=state=="Jump" or state=="Fall"
- if self.liveSettings~=s then self.liveSettings=s;self.liveConfig=MotionStudio.runtimeSettings(s) end
+ if self.liveSettings~=s or not self.liveConfig then
+  self.liveSettings=s;self.liveConfig=MotionStudio.runtimeSettings(s)
+  self.liveConfig.liveSafe=true
+ end
  local config=self.liveConfig
  local physical=self:updatePhysicalLift(hum,config,state~="Climb" and state~="Swim" and not hum.PlatformStand and rootPart~=nil and not rootPart.Anchored)
  if physical then
@@ -10367,6 +10398,11 @@ end
 -- Preserve translations (including levitation) and never write root-part physics.
 function W:applyAirTilt(character,direction,dt,degrees,preview)
  if self.peer or not character or self.character~=character then return end
+ if not preview then
+  local hum=character:FindFirstChildOfClass("Humanoid")
+  local state=hum and hum:GetState()
+  if state==Enum.HumanoidStateType.Climbing or state==Enum.HumanoidStateType.Swimming then self.airTiltAngles=Vector2.zero;return end
+ end
  local joint=self.motors.Root
  if not joint or not joint.Parent then return end
  if joint:IsA("AnimationConstraint") and not preview and (not joint.Enabled or not joint.IsKinematic) then return end
@@ -10378,7 +10414,7 @@ function W:applyAirTilt(character,direction,dt,degrees,preview)
   local planar=Vector2.new(localDir.X,localDir.Z)
   if planar.Magnitude>1 then planar=planar.Unit end
   -- Static orientation repeats every full turn; reduce before creating vectors.
-  local angle=math.rad(math.fmod(degrees,360))
+  local angle=math.rad(if preview then math.fmod(degrees,360) else math.clamp(degrees,-12,12))
   target=Vector2.new(planar.Y*angle,-planar.X*angle)
  end
  self:layerAirTilt(joint,target,dt,preview)
@@ -10386,6 +10422,10 @@ end
 -- Observer-side cosmetic pose. No character physics or remote joint authority.
 function W:applyPeerAirTilt(character,target,dt)
  if not self.peer or not character or self.character~=character then return end
+ local hum=character:FindFirstChildOfClass("Humanoid")
+ local state=hum and hum:GetState()
+ if state==Enum.HumanoidStateType.Climbing or state==Enum.HumanoidStateType.Swimming then self.airTiltAngles=Vector2.zero;return end
+ if target and target.Magnitude>math.rad(12) then target=target.Unit*math.rad(12) end
  local joint=self.motors.Root
  if not joint or not joint.Parent then return end
  if joint:IsA("AnimationConstraint") and (not joint.Enabled or not joint.IsKinematic) then return end

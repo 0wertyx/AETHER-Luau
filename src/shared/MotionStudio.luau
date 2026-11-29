@@ -696,10 +696,24 @@ function M.runtimePose(config,t,state,airTime,rigType)
   result[key]=CFrame.new(p[i].v*config.origin*config.intensity)*qframe(qslerp(ident,p[i].q,config.intensity))
  end
  local tilt=if name=="Godly Aura" then 9 else 0
- if name=="Cartwheel Flow" and (state=="Walk" or state=="Run") then
-  result.Root=angle(0,0,t*240)*result.Root
+ if not config.liveSafe then
+  if name=="Cartwheel Flow" and (state=="Walk" or state=="Run") then
+   result.Root=angle(0,0,t*240)*result.Root
+  else
+   result.Root=angle(spin+tilt,0,0)*result.Root
+  end
  else
-  result.Root=angle(spin+tilt,0,0)*result.Root
+  -- Keep authored limb movement but bound the live torso pose in body axes.
+  -- The viewport and animation exporter retain the full choreography.
+  local function bounded(cf,limit,offset)
+   local x,y,z=cf:ToOrientation()
+   local p=cf.Position
+   local r=math.rad(limit)
+   return CFrame.new(Vector3.new(math.clamp(p.X,-offset,offset),math.clamp(p.Y,-offset,offset),math.clamp(p.Z,-offset,offset)))
+    *CFrame.fromOrientation(math.clamp(x,-r,r),math.clamp(y,-r,r),math.clamp(z,-r,r))
+  end
+  local limit=if airborne then 12 elseif state=="Run" then 10 else 7
+  result.Root=bounded(result.Root,limit,.08)
  end
  local hover=if name=="Godly Aura" then .18+.045*math.sin(t*tau/3.6) else (profile(name).hover or 0)
  if name=="Harpy Glide" then hover=0 end
@@ -709,6 +723,11 @@ function M.runtimePose(config,t,state,airTime,rigType)
   hover+=profile(name).bob*math.abs(math.sin(t*profile(name).cadence))
  end
  if rigType==Enum.HumanoidRigType.R15 then M.retargetR15(result,name,t,state,config.intensity) end
+ if config.liveSafe and result.Waist then
+  local x,y,z=result.Waist:ToOrientation()
+  local r=math.rad(7)
+  result.Waist=CFrame.fromOrientation(math.clamp(x,-r,r),math.clamp(y,-r,r),math.clamp(z,-r,r))
+ end
  return result,hover*config.intensity
 end
 local function part1(m) return select(2,M.jointFrames(m)) end
