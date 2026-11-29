@@ -3508,7 +3508,7 @@ function M.step(record,char,body,head,s,time,walk)
  elseif def.kind=="kagune" then
   local lower=char:FindFirstChild("LowerTorso") or body
   local y=if lower==body then -body.Size.Y*.36 else 0
-  target=lower.CFrame*CFrame.new(0,y,lower.Size.Z*.5+.04)
+  target=lower.CFrame*CFrame.new(0,y,lower.Size.Z*.5-.12)
  else
   target=body.CFrame*CFrame.new(0,body.Size.Y*.12,body.Size.Z*.5+.04)
  end
