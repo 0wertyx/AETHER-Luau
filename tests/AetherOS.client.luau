@@ -1,4 +1,4 @@
--- AETHER OS 0.5 | standalone UI prototype for Roblox Studio.
+-- AETHER OS 0.6 | standalone UI prototype for Roblox Studio.
 -- LocalScript in StarterPlayerScripts. Virtual filesystem only; no host commands.
 local Players=game:GetService("Players")
 local Input=game:GetService("UserInputService")
@@ -112,8 +112,8 @@ local fs={
  ["/"]={dir=true},["/home"]={dir=true},["/apps"]={dir=true},["/config"]={dir=true},["/system"]={dir=true},
  ["/home/readme.txt"]={data="Welcome to AETHER OS.\nThis disk lives in memory.\nType help in Kitty Terminal."},
  ["/config/theme.txt"]={data="theme=violet\nversion=0.4"},
- ["/system/version"]={data="AZR Kernel 0.5 / Luau sandbox"},
- ["/apps/kitty"]={data="Kitty Terminal"},["/apps/files"]={data="AZR Files"},
+ ["/system/version"]={data="AZR Kernel 0.6 / Luau sandbox"},
+ ["/apps/kitty"]={data="Kitty Terminal"},["/apps/files"]={data="AZR Files"},["/apps/browser"]={data="Orbit Browser"},
 }
 local changed=Instance.new("BindableEvent");changed.Parent=screen
 local function pathOf(cwd,p)
@@ -148,7 +148,7 @@ end
 -- Window manager: top shell acts as dock and taskbar.
 local apps,windows,dockButtons={},{},{}
 local taskRefresh=nil
-local dockNames={kitty=">_",files="▤",settings="⚙",tasks="▦"}
+local dockNames={kitty=">_",files="▤",browser="◎",settings="⚙",tasks="▦"}
 local order=1
 local drag=nil
 local pan=Vector2.zero
@@ -330,7 +330,7 @@ watch(Input.InputChanged,function(i)
   if d.kind=="move" then d.w.world=d.pos+step
   else
    local e=d.edges
-   local minX=d.w.id=="kitty" and 340 or 260
+   local minX=if d.w.id=="browser" then 420 elseif d.w.id=="kitty" then 340 else 260
    local width=math.clamp(d.size.X+(if e.r then step.X elseif e.l then -step.X else 0),minX,1600)
    local height=math.clamp(d.size.Y+(if e.b then step.Y elseif e.t then -step.Y else 0),180,1000)
    d.w.size=Vector2.new(width,height)
@@ -419,15 +419,15 @@ apps.kitty={name="Kitty  /  Terminal",short=">_",width=500,height=326,build=func
   elseif cmd=="echo" then line(args)
   elseif cmd=="clear" then log.Text=""
   elseif cmd=="history" then line(table.concat(history,"\n"))
-  elseif cmd=="neofetch" then line("AETHER OS 0.5\nAZR Kernel / Luau\nShell: unified glass bar\nDisk: virtual / RAM\nKitty: command interpreter")
-  elseif cmd=="open" then if apps[args] then openApp(args) else line("Apps: kitty, files, settings, tasks") end
+  elseif cmd=="neofetch" then line("AETHER OS 0.6\nAZR Kernel / Luau\nShell: unified glass bar\nDisk: virtual / RAM\nKitty: command interpreter")
+  elseif cmd=="open" then if apps[args] then openApp(args) else line("Apps: kitty, files, browser, settings, tasks") end
   else line("Unknown command: "..cmd) end
   prompt.Text="azr:"..cwd.." $"
   if active==w.id then requestTyping(w) end
  end
  button(body,"Run",UDim2.new(1,-64,1,-35),UDim2.fromOffset(64,35),run)
  entry.FocusLost:Connect(function(enter) if enter then run() end end)
- line("AZR Kernel 0.5  ·  Kitty Terminal")
+ line("AZR Kernel 0.6  ·  Kitty Terminal")
  line("Type help to list virtual commands.")
 end}
 apps.files={name="AZR Files",short="Files",width=430,height=340,build=function(body,w)
@@ -450,6 +450,166 @@ apps.files={name="AZR Files",short="Files",width=430,height=340,build=function(b
  button(body,"↑",UDim2.fromOffset(0,0),UDim2.fromOffset(38,32),function() cwd=pathOf(cwd,"..");redraw() end)
  local c=changed.Event:Connect(redraw);w.cleanup=function() c:Disconnect() end;redraw()
 end}
+-- AETHER Orbit: local document browser, no remote HTML or JavaScript execution.
+apps.browser={name="Orbit  /  Browser",short="Browser",width=690,height=480,build=function(body,w)
+ local tabs={};local selected=1;local nextId=0
+ local bookmarks={["aether://home"]=true,["aether://docs"]=true}
+ local tabBar=make("ScrollingFrame",body,{Position=UDim2.fromOffset(0,0),Size=UDim2.new(1,-42,0,34),BackgroundTransparency=1,BorderSizePixel=0,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.X,ScrollingDirection=Enum.ScrollingDirection.X,ScrollBarThickness=2})
+ local plus=button(body,"+",UDim2.new(1,-36,0,0),UDim2.fromOffset(36,32))
+ local nav=frame(body,UDim2.fromOffset(0,40),UDim2.new(1,0,0,36),C.panel,1)
+ local back=button(nav,"‹",UDim2.fromOffset(0,0),UDim2.fromOffset(30,34))
+ local forward=button(nav,"›",UDim2.fromOffset(34,0),UDim2.fromOffset(30,34))
+ local reload=button(nav,"↻",UDim2.fromOffset(68,0),UDim2.fromOffset(30,34))
+ local home=button(nav,"⌂",UDim2.fromOffset(102,0),UDim2.fromOffset(30,34))
+ local address=make("TextBox",nav,{Position=UDim2.fromOffset(138,0),Size=UDim2.new(1,-216,0,34),BackgroundColor3=C.bg,TextColor3=C.ink,PlaceholderColor3=C.muted,TextSize=13,Font=Enum.Font.GothamMedium,ClearTextOnFocus=false,Text="",PlaceholderText="Search AETHER or enter address",TextXAlignment=Enum.TextXAlignment.Left,BorderSizePixel=0})
+ round(address,10);pad(address,8)
+ local star=button(nav,"☆",UDim2.new(1,-72,0,0),UDim2.fromOffset(32,34))
+ local go=button(nav,"Go",UDim2.new(1,-36,0,0),UDim2.fromOffset(36,34))
+ local page=make("ScrollingFrame",body,{Position=UDim2.fromOffset(0,84),Size=UDim2.new(1,0,1,-108),BackgroundColor3=C.bg,BackgroundTransparency=.08,BorderSizePixel=0,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollingDirection=Enum.ScrollingDirection.Y,ScrollBarThickness=3})
+ round(page,12)
+ local status=label(body,"LOCAL BROWSER",UDim2.new(0,4,1,-20),UDim2.new(1,-8,0,20),10);status.TextColor3=C.muted
+ local render,drawTabs,navigate,newTab
+ local pageOrder=0
+ local function normalize(raw)
+  raw=raw:match("^%s*(.-)%s*$") or ""
+  if raw=="" then return "aether://home" end
+  if raw:sub(1,1)=="/" then return "file://"..pathOf("/",raw) end
+  if raw:match("^%a[%w+.-]*://") then return raw end
+  if raw:match("^[%w.-]+%.[%a]+[/]?.*$") and not raw:find("%s") then return "https://"..raw end
+  return "aether://search/"..raw
+ end
+ local function current()
+  local tab=tabs[selected];return tab,tab and tab.history[tab.index] or "aether://home"
+ end
+ local function block(text,size,color)
+  local o=make("TextLabel",page,{Size=UDim2.new(1,-6,0,0),AutomaticSize=Enum.AutomaticSize.Y,BackgroundTransparency=1,TextColor3=color or C.ink,Font=Enum.Font.GothamMedium,TextSize=size or 14,TextWrapped=true,TextXAlignment=Enum.TextXAlignment.Left,TextYAlignment=Enum.TextYAlignment.Top,Text=text})
+  pageOrder+=1;o.LayoutOrder=pageOrder;return o
+ end
+ local function link(text,url)
+  local b=button(page,text,UDim2.new(),UDim2.new(1,-6,0,38),function() navigate(url) end)
+  pageOrder+=1;b.LayoutOrder=pageOrder;b.TextXAlignment=Enum.TextXAlignment.Left;pad(b,8);b.TextColor3=C.accent;b.TextTruncate=Enum.TextTruncate.AtEnd
+ end
+ local static={
+  ["aether://home"]={title="AETHER Orbit",summary="Your local workspace, one address away."},
+  ["aether://docs"]={title="AZR Documentation",summary="AETHER OS manual, virtual paths and navigation."},
+  ["aether://about"]={title="About Orbit",summary="Orbit 0.1 / native Luau document renderer"},
+  ["aether://bookmarks"]={title="Bookmarks",summary="Saved local addresses for this session."},
+ }
+ render=function(resetScroll)
+  local tab,url=current();if not tab then return end
+  if resetScroll then page.CanvasPosition=Vector2.zero end
+  page:ClearAllChildren();pageOrder=0;pad(page,16)
+  make("UIListLayout",page,{Padding=UDim.new(0,9),SortOrder=Enum.SortOrder.LayoutOrder})
+  address.Text=url;star.Text=bookmarks[url] and "★" or "☆"
+  back.TextColor3=tab.index>1 and C.ink or C.muted
+  forward.TextColor3=tab.index<#tab.history and C.ink or C.muted
+  status.Text="LOCAL  /  "..url
+  if url=="aether://home" then
+   tab.title="New tab";block("A E T H E R   O R B I T",24,C.accent)
+   block("Search local pages, browse virtual files, or enter aether:// addresses.",14,C.muted)
+   link("Documentation","aether://docs");link("Virtual disk / home","file:///home");link("Bookmarks","aether://bookmarks");link("About Orbit","aether://about")
+  elseif url=="aether://docs" then
+   tab.title="Documentation";block("AZR Documentation",23,C.accent)
+   block("Navigate with Back, Forward and Reload. Open a new tab with +. Use the star to bookmark a page.")
+   block("Local addresses: aether://home, aether://docs, aether://bookmarks, aether://about and file:///home.")
+   block("Kitty commands can create and edit files. Orbit reads the same virtual disk.")
+   link("Open virtual disk","file:///");link("Read system version","file:///system/version")
+  elseif url=="aether://about" then
+   tab.title="About";block("Orbit Browser 0.1",23,C.accent)
+   block("A native document browser for AETHER OS. Tabs, history, local search, bookmarks, and the AZR virtual filesystem.")
+   block("External HTTP pages, HTML/CSS, JavaScript and web login are not supported by this prototype.",14,C.muted)
+  elseif url=="aether://bookmarks" then
+   tab.title="Bookmarks";block("Bookmarks",23,C.accent)
+   local keys={};for k in pairs(bookmarks) do table.insert(keys,k) end;table.sort(keys)
+   if #keys==0 then block("No bookmarks yet. Use the star in the address bar.",14,C.muted) end
+   for _,k in ipairs(keys) do link(k,k) end
+  elseif url:sub(1,16)=="aether://search/" then
+   local query=url:sub(17):lower();tab.title="Search";block("Search local workspace",22,C.accent);block(query,14,C.muted)
+   local matches=0
+   for key,record in pairs(static) do
+    if (key.." "..record.title.." "..record.summary):lower():find(query,1,true) then link(record.title,key);matches+=1 end
+   end
+   local paths={};for key in pairs(fs) do table.insert(paths,key) end;table.sort(paths)
+   for _,key in ipairs(paths) do
+    local record=fs[key]
+    if (key.." "..(record.data or "")):lower():find(query,1,true) then link(key,"file://"..key);matches+=1 end
+   end
+   if matches==0 then block("No local results. External web search is not connected.",14,C.muted) end
+  elseif url:sub(1,7)=="file://" then
+   local p=pathOf("/",url:sub(8));local record=fs[p]
+   tab.title=p=="/" and "Virtual disk" or p:match("[^/]+$") or "File"
+   block(p,20,C.accent)
+   if not record then block("File or directory not found.",14,C.muted)
+   elseif record.dir then
+    if p~="/" then link("↑  Parent directory","file://"..pathOf(p,"..")) end
+    for _,item in ipairs(children(p)) do link((item.dir and "[DIR]  " or "")..item.name,"file://"..item.path) end
+    if #children(p)==0 then block("Empty directory",14,C.muted) end
+   else
+    local b=block(record.data or "",14);b.Font=Enum.Font.Code
+   end
+  else
+   tab.title="Unavailable";block("External page unavailable",23,C.accent)
+   block("Orbit currently renders local AETHER documents only. It does not fetch or execute external websites.",14,C.muted)
+   block(url,13);link("Return home","aether://home")
+   status.Text="OFFLINE  /  External web unavailable"
+  end
+  drawTabs()
+ end
+ drawTabs=function()
+  tabBar:ClearAllChildren()
+  make("UIListLayout",tabBar,{FillDirection=Enum.FillDirection.Horizontal,Padding=UDim.new(0,5),SortOrder=Enum.SortOrder.LayoutOrder})
+  for i,tab in ipairs(tabs) do
+   local t=frame(tabBar,UDim2.new(),UDim2.fromOffset(145,30),if i==selected then C.line else C.button);round(t,9);t.LayoutOrder=i
+   local b=button(t,tab.title or "New tab",UDim2.fromOffset(0,0),UDim2.new(1,-26,1,0),function() selected=i;render(true) end)
+   b.TextTruncate=Enum.TextTruncate.AtEnd;b.BackgroundTransparency=.2
+   local x=button(t,"×",UDim2.new(1,-25,0,1),UDim2.fromOffset(24,28),function()
+    if #tabs==1 then tabs[1].history={"aether://home"};tabs[1].index=1
+    else table.remove(tabs,i);if i<selected then selected-=1 end;selected=math.clamp(selected,1,#tabs) end
+    render(true)
+   end);x.TextColor3=C.muted
+  end
+  plus.TextColor3=#tabs<8 and C.ink or C.muted
+ end
+ navigate=function(raw)
+  local tab=current();if not tab then return end
+  local url=normalize(raw):sub(1,1024)
+  if url~=tab.history[tab.index] then
+   while #tab.history>tab.index do table.remove(tab.history) end
+   table.insert(tab.history,url)
+   if #tab.history>80 then table.remove(tab.history,1) end
+   tab.index=#tab.history
+  end
+  render(true)
+ end
+ newTab=function()
+  if #tabs>=8 then return end
+  nextId+=1;table.insert(tabs,{id=nextId,title="New tab",history={"aether://home"},index=1});selected=#tabs
+  render(true)
+ end
+ plus.Activated:Connect(newTab)
+ back.Activated:Connect(function() local t=current();if t.index>1 then t.index-=1;render(true) end end)
+ forward.Activated:Connect(function() local t=current();if t.index<#t.history then t.index+=1;render(true) end end)
+ reload.Activated:Connect(function() render(true) end)
+ home.Activated:Connect(function() navigate("aether://home") end)
+ go.Activated:Connect(function() navigate(address.Text) end)
+ address.FocusLost:Connect(function(enter) if enter then navigate(address.Text) end end)
+ star.Activated:Connect(function() local _,url=current();bookmarks[url]=not bookmarks[url] or nil;render(false) end)
+ local fileConn=changed.Event:Connect(function()
+  if not w.frame.Parent then return end
+  local _,url=current()
+  if url:sub(1,7)=="file://" or url:sub(1,16)=="aether://search/" then
+   if Input:GetFocusedTextBox()~=address then render(false) end
+  end
+ end)
+ local keyConn=Input.InputBegan:Connect(function(i)
+  if active~=w.id or not w.frame.Visible then return end
+  local ctrl=Input:IsKeyDown(Enum.KeyCode.LeftControl) or Input:IsKeyDown(Enum.KeyCode.RightControl)
+  if ctrl and i.KeyCode==Enum.KeyCode.L then address:CaptureFocus();address.CursorPosition=#address.Text+1;address.SelectionStart=1 end
+  if ctrl and i.KeyCode==Enum.KeyCode.T then newTab() end
+ end)
+ w.cleanup=function() fileConn:Disconnect();keyConn:Disconnect() end
+ newTab()
+end}
 apps.settings={name="System  /  Settings",short="Settings",width=380,height=265,build=function(body)
  label(body,"Appearance",UDim2.fromOffset(0,0),UDim2.new(1,0,0,26),16)
  button(body,"Violet glass",UDim2.fromOffset(0,34),UDim2.new(.5,-4,0,40),function() shell.BackgroundColor3=C.panel;gradient.Color=ColorSequence.new(Color3.fromRGB(25,21,38),Color3.fromRGB(12,12,20)) end)
@@ -462,18 +622,18 @@ apps.tasks={name="AZR  /  Window Manager",short="Tasks",width=370,height=285,bui
  local function redraw()
   if not l.Parent then return end
   l:ClearAllChildren();make("UIListLayout",l,{Padding=UDim.new(0,5)})
-  for _,id in ipairs({"kitty","files","settings","tasks"}) do
+  for _,id in ipairs({"kitty","files","browser","settings","tasks"}) do
    local item=windows[id]
    button(l,apps[id].name.."  ·  "..(item and (item.frame.Visible and "OPEN" or "MINIMIZED") or "CLOSED"),UDim2.new(),UDim2.new(1,0,0,36),function() openApp(id);redraw() end)
   end
  end
  taskRefresh=redraw;w.cleanup=function() taskRefresh=nil end;redraw()
 end}
-for _,id in ipairs({"kitty","files","settings","tasks"}) do
+for _,id in ipairs({"kitty","files","browser","settings","tasks"}) do
  local b=button(dock,apps[id].short,UDim2.new(),UDim2.new(.24,-4,0,34),function()
   local w=windows[id]
   if w and w.frame.Visible and active==id then minimize(w) else openApp(id) end
- end);b.Text=dockNames[id];b.TextSize=19;b.Size=UDim2.new(.24,-4,0,39);dockButtons[id]=b
+ end);b.Text=dockNames[id];b.TextSize=19;b.Size=UDim2.new(.20,-5,0,39);dockButtons[id]=b
  local dot=frame(b,UDim2.new(.5,-7,1,-5),UDim2.fromOffset(14,3),C.accent);dot.Name="Indicator";dot.Visible=false;round(dot,3)
 end
 local popup=nil
@@ -489,7 +649,7 @@ local function showMenu(system)
  releaseTyping(windows[active])
  if popup then popup:Destroy();popup=nil end
  menuKind=system and "system" or "apps"
- local height=system and 230 or 210
+ local height=system and 230 or 258
  shellHeight(60+height)
  local p=frame(shell,UDim2.fromOffset(7,60),UDim2.new(1,-14,0,height-6),C.panel,.26)
  round(p,14);outline(p);popup=p
@@ -512,12 +672,12 @@ local function showMenu(system)
  else
   local search=make("TextBox",p,{Position=UDim2.fromOffset(9,38),Size=UDim2.new(1,-18,0,34),Text="",PlaceholderText="Search applications",ClearTextOnFocus=false,TextColor3=C.ink,PlaceholderColor3=C.muted,BackgroundColor3=C.bg,BorderSizePixel=0,Font=Enum.Font.GothamMedium,TextSize=13,TextXAlignment=Enum.TextXAlignment.Left})
   round(search,9);pad(search,8)
-  local results=frame(p,UDim2.fromOffset(8,80),UDim2.new(1,-16,0,116),C.panel,1)
+  local results=frame(p,UDim2.fromOffset(8,80),UDim2.new(1,-16,0,170),C.panel,1)
   make("UIGridLayout",results,{CellSize=UDim2.new(.5,-4,0,49),CellPadding=UDim2.fromOffset(8,7),FillDirectionMaxCells=2,SortOrder=Enum.SortOrder.LayoutOrder})
   local function redraw()
    for _,o in ipairs(results:GetChildren()) do if o:IsA("TextButton") then o:Destroy() end end
    local q=search.Text:lower()
-   for i,id in ipairs({"kitty","files","settings","tasks"}) do
+   for i,id in ipairs({"kitty","files","browser","settings","tasks"}) do
     if q=="" or (apps[id].name.." "..id):lower():find(q,1,true) then
      local b=button(results,(dockNames[id] or "").."   "..apps[id].name,UDim2.new(),UDim2.new(),function() hidePopup();openApp(id) end)
      b.LayoutOrder=i;b.TextWrapped=true
