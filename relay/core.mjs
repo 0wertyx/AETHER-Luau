@@ -1,6 +1,6 @@
 // In-memory, authenticated, opt-in cosmetics exchange. No personal identifiers.
 export const createRelay = function createRelay({rules,random,now=()=>Date.now(),authenticate,peerTTL=30000,roomTTL=900000,roomCap=256,peerCap=32,minInterval=750}){
- const rooms=new Map(),admins=new Map(),tokens=new Map();
+ const rooms=new Map(),admins=new Map(),tokens=new Map(),invites=new Map();
  const fail=(status,error)=>({status,body:{error}});
  const ok=(body,status=200)=>({status,body});
  const plain=x=>x!==null&&typeof x==="object"&&!Array.isArray(x);
@@ -29,7 +29,7 @@ export const createRelay = function createRelay({rules,random,now=()=>Date.now()
    if(!plain(cfg))throw Error("Invalid motion config");
    const style=result.walkStyle||rules.walkStyle.default;
    const speed=bound(plain(cfg.packRates)?cfg.packRates[style]:undefined,.25,2,bound(cfg.speed,.25,2,1));
-   result.motionStudioConfig=JSON.stringify({speed,adaptive:cfg.adaptive!==false,origin:bound(cfg.origin,0,150,100),props:cfg.props!==false,packRates:{[style]:speed}});
+   result.motionStudioConfig=JSON.stringify({speed,adaptive:cfg.adaptive!==false,origin:bound(cfg.origin,0,150,100),height:bound(cfg.height,0,1.5,0),props:cfg.props!==false,packRates:{[style]:speed}});
   }
   return result;
  }
@@ -39,7 +39,7 @@ export const createRelay = function createRelay({rules,random,now=()=>Date.now()
  }
  function dropRoom(room){
   for(const p of room.peers.values())tokens.delete(p.token);
-  admins.delete(room.admin);rooms.delete(room.id);
+  admins.delete(room.admin);invites.delete(room.invite);rooms.delete(room.id);
  }
  function sweep(){
   const t=now();
@@ -47,6 +47,12 @@ export const createRelay = function createRelay({rules,random,now=()=>Date.now()
    if(t-room.last>roomTTL||t-room.created>21600000){dropRoom(room);continue;}
    for(const p of room.peers.values())if(t-p.last>peerTTL)dropPeer(room,p);
   }
+ }
+ function provision(room){
+  if(room.peers.size>=peerCap)return fail(409,"room_full");
+  const peer={id:random(),token:random(),last:now(),lastSync:-Infinity,cosmetics:null};
+  room.peers.set(peer.id,peer);tokens.set(peer.token,{room,peer});room.last=now();
+  return ok({slot:peer.id,peerToken:peer.token},201);
  }
  function handle({method,path,token,body={}}){
   sweep();
@@ -56,17 +62,25 @@ export const createRelay = function createRelay({rules,random,now=()=>Date.now()
   if(path==="/v1/rooms"){
    if(!authenticate(token))return fail(401,"unauthorized");
    if(rooms.size>=roomCap)return fail(503,"capacity");
-   const room={id:random(),admin:random(),peers:new Map(),revision:0,created:now(),last:now()};
-   rooms.set(room.id,room);admins.set(room.admin,room);
-   return ok({room:room.id,adminToken:room.admin},201);
+   const room={id:random(),admin:random(),invite:random(),peers:new Map(),revision:0,created:now(),last:now()};
+   rooms.set(room.id,room);admins.set(room.admin,room);invites.set(room.invite,room);
+   return ok({room:room.id,adminToken:room.admin,invite:room.invite},201);
   }
   if(path==="/v1/peers"){
    const room=admins.get(token);
    if(!room)return fail(401,"unauthorized");
-   if(room.peers.size>=peerCap)return fail(409,"room_full");
-   const peer={id:random(),token:random(),last:now(),lastSync:-Infinity,cosmetics:null};
-   room.peers.set(peer.id,peer);tokens.set(peer.token,{room,peer});room.last=now();
-   return ok({slot:peer.id,peerToken:peer.token},201);
+   return provision(room);
+  }
+  if(path==="/v1/join"){
+   const room=invites.get(token);
+   if(!room)return fail(401,"invalid_or_expired_invite");
+   return provision(room);
+  }
+  if(path==="/v1/rotate-invite"){
+   const room=admins.get(token);
+   if(!room)return fail(401,"unauthorized");
+   invites.delete(room.invite);room.invite=random();invites.set(room.invite,room);
+   return ok({invite:room.invite});
   }
   if(path==="/v1/close"){
    const room=admins.get(token);

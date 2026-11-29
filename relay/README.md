@@ -1,10 +1,12 @@
-# AETHER external cosmetics relay (v1)
+# AETHER external cosmetics relay (v1.1)
 A dependency-free Node.js 22+ backend for consent-based cosmetic exchange. Deploy this directory as the service root. Start command: npm start. Health endpoint: GET /health. Configure RELAY_ADMIN_SECRET with a newly generated strong random secret on the host; keep it server-side. Use HTTPS through the host. Run npm test for the protocol test.
 
 ## API
 All POST routes accept JSON and Authorization: Bearer TOKEN. Never distribute the deployment secret or room-admin token in a Roblox client.
-- POST /v1/rooms (deployment secret): creates an isolated room, returns room and adminToken.
+- POST /v1/rooms (deployment secret): creates an isolated room, returns room, adminToken and private invite.
 - POST /v1/peers (room adminToken): provisions a participant, returns random slot and peerToken. A trusted application issues these only after explicit opt-in.
+- POST /v1/join (private invite as bearer token): explicit opt-in; returns slot and peerToken.
+- POST /v1/rotate-invite (room adminToken): invalidates the old invite, returns a new one; existing participants remain connected.
 - POST /v1/sync (peerToken): body {cosmetics: {halo:true, ...}, since: optionalRevision}. Omitting cosmetics polls/heartbeats; responses include revision and a peer snapshot only when changed.
 - POST /v1/leave (peerToken): revokes the participant.
 - POST /v1/close (adminToken): deletes the room.
@@ -15,3 +17,13 @@ Slots are randomly generated, not Roblox account IDs. The authorized host/compan
 
 ## Current integration status
 This backend is not yet deployed. The existing Roblox client continues to use the authorized in-place RemoteEvent relay. Ordinary Roblox LocalScripts cannot make arbitrary external HTTP requests. The new HTTP service is a transport for an authorized server or independently consented companion integration; it is not a standalone public-game client fix. No injector APIs, public-game workarounds, auto-discovery or account tracking are included. A trusted transport and local avatar mapping still need integration and testing. The server does not download or execute code from clients.
+
+## Run on Windows (PowerShell)
+```powershell
+cd relay
+$env:RELAY_ADMIN_SECRET = node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+npm test
+npm start
+```
+In a second terminal, set the same secret and run `node room.mjs create`. Share only the invite, not the deployment secret or room admin token. Loopback is for testing on one computer; use an HTTPS deployment for remote participants.
+`client.mjs` provides a Node.js companion transport: explicit join, cosmetic snapshots, revision polling, retry, leave and expiry handling. It does not automatically map slots to Roblox avatars. Mapping and GUI integration are still separate work. The relay does not provide arbitrary code execution, public player discovery or gameplay control.

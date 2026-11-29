@@ -21,3 +21,23 @@ test("authenticated rooms, cosmetic validation, isolation, deltas and expiry",()
  time+=31000;assert.equal(post("/v1/sync",x.peerToken).status,401);
  assert.equal(post("/v1/close",b.adminToken).status,200);
 });
+
+test("private invite join, revocation, capacity and room close",()=>{
+ let time=0,n=0;
+ const r=createRelay({rules,now:()=>time,random:()=>String(++n),authenticate:t=>t==="root",peerCap:2});
+ const post=(path,token,body={})=>r.handle({method:"POST",path,token,body});
+ const room=post("/v1/rooms","root").body;
+ assert.equal(post("/v1/join","wrong").status,401);
+ const a=post("/v1/join",room.invite).body;
+ assert.equal(post("/v1/rooms",room.invite).status,401);
+ assert.equal(post("/v1/close",room.invite).status,401);
+ const invite=post("/v1/rotate-invite",room.adminToken).body.invite;
+ assert.equal(post("/v1/join",room.invite).status,401);
+ const b=post("/v1/join",invite).body;
+ assert.equal(post("/v1/join",invite).status,409);
+ assert.equal(post("/v1/sync",a.peerToken,{cosmetics:{halo:true}}).status,200);
+ assert.deepEqual(post("/v1/sync",b.peerToken).body.peers,[{slot:a.slot,cosmetics:{halo:true}}]);
+ assert.equal(post("/v1/close",room.adminToken).status,200);
+ assert.equal(post("/v1/join",invite).status,401);
+ assert.equal(post("/v1/sync",a.peerToken).status,401);
+});
