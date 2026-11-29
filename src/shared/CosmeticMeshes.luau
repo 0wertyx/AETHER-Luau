@@ -129,7 +129,7 @@ local function request(def)
     if def.kind=="kagune" then anchor=Vector3.new((i%2==0 and 1 or -1)*.12,i<=2 and .08 or -.08,0) end
     part.CFrame=CFrame.new(anchor-base)
     part.Color=Color3.new(1,1,1)
-    part.TextureID="rbxassetid://"..tostring(def.textures[def.slots and def.slots[i] or i])
+    part.TextureID=if def.tint then "" else "rbxassetid://"..tostring(def.textures[def.slots and def.slots[i] or i])
    end
    model.WorldPivot=CFrame.identity
   end)
