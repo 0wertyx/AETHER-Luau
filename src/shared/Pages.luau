@@ -503,132 +503,137 @@ local function skyArt(host,row)
 end
 local function cosmeticSettings(source,item,kind)
  local s=S.copy(source)
- s.wings=false;s.halo=false;s.neon=false;s.aura=false;s.trail=false;s.redDiamond=false;s.blueDiamond=false;s.reduce=true;s.wingDetail="Balanced";s.haloDetail="Balanced"
+ s.wings=false;s.halo=false;s.neon=false;s.aura=false;s.trail=false;s.redDiamond=false;s.blueDiamond=false
  for i in S.haloV2Styles do s["haloV2"..i.."Enabled"]=false end
  if kind=="Halos" then
   if item.classic then s.halo=true;s.haloStyle=item.name
-  else s[item.key.."Enabled"]=true;s[item.key.."Count"]=math.min(s[item.key.."Count"] or 5,12) end
+  else s[item.key.."Enabled"]=true end
  else s.wings=true;s.wingStyle=item.name end
  return s
 end
--- Generate a static 2D thumbnail from the same cosmetic geometry as the avatar.
--- Only one temporary rig exists at a time; the cache stores plain numeric data.
-local thumbnailCache={}
-local function thumbnailGeometry(item,kind)
- local key=kind..":"..item.id
- if thumbnailCache[key] then return thumbnailCache[key] end
- local folder=Instance.new("Folder")
- local fx=Avatar.new(folder,true)
- local data={}
- local ok=pcall(function()
-  local rig=Avatar.mannequin(folder)
-  fx:step(rig,cosmeticSettings(S.defaults(),item,kind),0)
-  local eye=if kind=="Halos" then CFrame.lookAt(Vector3.new(5,7,9),Vector3.new(0,4,0)) else CFrame.lookAt(Vector3.new(0,3,9),Vector3.new(0,2,0))
-  local minX,maxX,minY,maxY=math.huge,-math.huge,math.huge,-math.huge
-  for _,part in fx.parts do
-   if not part.Parent or part.Transparency>=.96 then continue end
-   local cf=part.CFrame;local size=part.Size
-   local center=eye:PointToObjectSpace(cf.Position)
-   local axes={eye:VectorToObjectSpace(cf.RightVector*size.X),eye:VectorToObjectSpace(cf.UpVector*size.Y),eye:VectorToObjectSpace(cf.LookVector*size.Z)}
-   local along=Vector2.zero;local width=0
-   for _,v in axes do
-    local vv=Vector2.new(v.X,-v.Y)
-    if vv.Magnitude>along.Magnitude then width=math.max(width,along.Magnitude);along=vv else width=math.max(width,vv.Magnitude) end
-   end
-   local x,y=center.X,-center.Y
-   local radius=math.max(.025,along.Magnitude*.5+width*.25)
-   minX=math.min(minX,x-radius);maxX=math.max(maxX,x+radius)
-   minY=math.min(minY,y-radius);maxY=math.max(maxY,y+radius)
-   data[#data+1]={x=x,y=y,depth=center.Z,length=along.Magnitude,width=width,angle=math.deg(math.atan2(along.Y,along.X)),color=part.Color,alpha=part.Transparency}
-  end
-  if #data>0 then
-   local scale=84/math.max(.01,maxX-minX,maxY-minY)
-   local cx,cy=(minX+maxX)*.5,(minY+maxY)*.5
-   table.sort(data,function(a,b) return a.length>b.length end)
-   while #data>96 do table.remove(data) end
-   table.sort(data,function(a,b) return a.depth<b.depth end)
-   for _,v in data do v.x=50+(v.x-cx)*scale;v.y=50+(v.y-cy)*scale;v.length=math.max(1,v.length*scale);v.width=math.clamp(v.width*scale,1,15) end
-  end
- end)
- pcall(function() fx:clear() end);folder:Destroy()
- if not ok then table.clear(data) end
- thumbnailCache[key]=data
- return data
-end
+-- Catalog cards are labels, not fake projections of the mesh.
+-- The selected effect has one real 3D viewport using the player's actual rig.
 local function drawThumbnail(host,canvas,item,kind)
  for _,obj in canvas:GetChildren() do if not obj:IsA("UIScale") then obj:Destroy() end end
  host.BackgroundColor3=Color3.fromRGB(27,22,43);host.BackgroundTransparency=.33
  if kind=="Ambient" then
   canvas.Visible=false
   for _,obj in host:GetChildren() do if obj~=canvas and not obj:IsA("UICorner") then obj:Destroy() end end
-  skyArt(host,item.sky)
-  return
+  skyArt(host,item.sky);return
  end
  canvas.Visible=true
- local data=thumbnailGeometry(item,kind)
- for _,v in data do
-  local edge=U.frame(canvas,"ProjectedPart",UDim2.fromOffset(v.x,v.y),UDim2.fromOffset(v.length,v.width),v.color,math.clamp(v.alpha,0,.8))
-  edge.AnchorPoint=Vector2.new(.5,.5);edge.Rotation=v.angle;edge.Active=false;edge.Interactable=false;U.corner(edge,3)
- end
- if #data==0 then local msg=U.label(canvas,"Preview unavailable",10);msg.TextWrapped=true;msg.TextXAlignment=Enum.TextXAlignment.Center end
+ local msg=U.label(canvas,"3D",18,UDim2.fromScale(0,0),UDim2.fromScale(1,1))
+ msg.TextXAlignment=Enum.TextXAlignment.Center;msg.Font=Enum.Font.Code
+ msg.Active=false;msg.Interactable=false
 end
--- One static low-detail 3D preview, refreshed only when relevant settings change.
 local function effectThumbnail(ui,card,a,item,kind)
  local host=U.frame(card,"EffectThumbnail",UDim2.fromOffset(4,4),UDim2.new(1,-8,0,66),Color3.fromRGB(27,22,43),0)
  host.ClipsDescendants=true;U.corner(host,7)
  if kind=="Ambient" then skyArt(host,item.sky);return end
- local vp=U.new("ViewportFrame",{Name="Effect3D",Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Ambient=Color3.fromRGB(165,145,200),LightColor=Color3.fromRGB(245,230,255)},host)
+ local vp=U.new("ViewportFrame",{Name="Effect3D",Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Ambient=Color3.fromRGB(155,145,175),LightColor=Color3.fromRGB(246,222,255),LightDirection=Vector3.new(-1,-1,-.6)},host)
  local wm=U.new("WorldModel",{},vp)
  local cam=U.new("Camera",{FieldOfView=40},vp);vp.CurrentCamera=cam
- local rig=Avatar.mannequin(wm)
  local fx=Avatar.new(wm,true)
- ui.page:add(function() fx:clear() end)
- local function previewSettings() return cosmeticSettings(a.s,item,kind) end
+ local page=ui.page
+ local player=game:GetService("Players").LocalPlayer
+ local rig=nil
  local snapshot=a.s
- local ok,err=pcall(function() fx:step(rig,previewSettings(),0) end)
- if not ok then
-  fx:clear();vp:Destroy()
-  local fallback=U.label(host,"Preview unavailable",10);fallback.TextWrapped=true;fallback.TextXAlignment=Enum.TextXAlignment.Center
-  return
- end
- local focus=if kind=="Halos" then Vector3.new(0,4.1,0) else Vector3.new(0,1.8,.5)
+ local settings=cosmeticSettings(snapshot,item,kind)
+ local focus=Vector3.zero
+ local radius=1
  local yaw=if kind=="Halos" then .42 else 0
  local pitch=if kind=="Halos" then .48 else .14
- local radius=if kind=="Halos" then 2.0 else 4.1
+ local label=U.label(host,"Waiting for avatar",11,UDim2.fromScale(0,.40),UDim2.fromScale(1,.20));label.TextXAlignment=Enum.TextXAlignment.Center
  local function fit()
   local size=vp.AbsoluteSize
   if size.X<2 or size.Y<2 then return end
   local halfV=math.rad(cam.FieldOfView*.5)
   local halfH=math.atan(math.tan(halfV)*size.X/size.Y)
-  local distance=radius/math.sin(math.min(halfH,halfV))*1.02
+  local distance=radius/math.sin(math.min(halfH,halfV))*1.18
   local direction=Vector3.new(math.sin(yaw)*math.cos(pitch),math.sin(pitch),math.cos(yaw)*math.cos(pitch))
   cam.CFrame=CFrame.lookAt(focus+direction*distance,focus)
  end
- fit();ui.page:on(vp:GetPropertyChangedSignal("AbsoluteSize"),fit)
+ local function fitEffect()
+  if not rig then return end
+  local lo=Vector3.new(math.huge,math.huge,math.huge)
+  local hi=-lo
+  local count=0
+  local function include(p)
+   if not p or not p.Parent or not p:IsA("BasePart") or p.Transparency>=.96 then return end
+   local half=p.Size*.5;local cf=p.CFrame
+   for _,x in {-1,1} do for _,y in {-1,1} do for _,z in {-1,1} do
+    local v=cf:PointToWorldSpace(Vector3.new(x*half.X,y*half.Y,z*half.Z))
+    lo=Vector3.new(math.min(lo.X,v.X),math.min(lo.Y,v.Y),math.min(lo.Z,v.Z))
+    hi=Vector3.new(math.max(hi.X,v.X),math.max(hi.Y,v.Y),math.max(hi.Z,v.Z))
+   end end end
+   count+=1
+  end
+  include(if kind=="Halos" then rig:FindFirstChild("Head") else (rig:FindFirstChild("UpperTorso") or rig:FindFirstChild("Torso")))
+  for _,p in fx.parts do include(p) end
+  if count==0 then local cf,size=rig:GetBoundingBox();focus=cf.Position;radius=math.max(.5,size.Magnitude*.5)
+  else focus=(lo+hi)*.5;radius=math.max(.5,(hi-lo).Magnitude*.5) end
+  fit()
+ end
+ local function refresh(char)
+  fx:clear()
+  if rig then rig:Destroy();rig=nil end
+  label.Visible=true
+  if not char or not char:FindFirstChild("Head") or not char:FindFirstChild("HumanoidRootPart") then return end
+  local archivable=char.Archivable
+  local ok,clone=pcall(function() char.Archivable=true;return char:Clone() end)
+  char.Archivable=archivable
+  if not ok or not clone then label.Text="Avatar unavailable";return end
+  for _,obj in clone:GetDescendants() do
+   if not obj.Parent then continue end
+   if obj:IsA("LuaSourceContainer") or obj:IsA("Animator") or obj:IsA("AnimationController") or obj:IsA("Tool") or obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam") or obj:IsA("Highlight") or obj:IsA("Sound") then obj:Destroy()
+   elseif obj:IsA("BasePart") then
+    obj.Anchored=true;obj.CanCollide=false;obj.CanTouch=false;obj.CanQuery=false;obj.LocalTransparencyModifier=0
+    if obj.Name=="HumanoidRootPart" then obj.Transparency=1 end
+   end
+  end
+  local hum=clone:FindFirstChildOfClass("Humanoid")
+  if hum then hum.DisplayDistanceType=Enum.HumanoidDisplayDistanceType.None end
+  local root=clone:FindFirstChild("HumanoidRootPart")
+  if root then clone:PivotTo(root.CFrame:ToObjectSpace(clone:GetPivot())) end
+  clone.Parent=wm;rig=clone
+  local good=pcall(function() fx:step(rig,settings,os.clock()) end)
+  if not good then label.Text="Effect unavailable";return end
+  label.Visible=false;fitEffect()
+ end
+ page:add(function() fx:clear() end)
+ page:on(vp:GetPropertyChangedSignal("AbsoluteSize"),fit)
+ if player then
+  refresh(player.Character)
+  page:on(player.CharacterAdded,function(char) refresh(char) end)
+ end
  local hit=U.new("TextButton",{Name="OrbitInput",Text="",Size=UDim2.fromScale(1,1),BackgroundTransparency=1,AutoButtonColor=false,ZIndex=5},host)
  local dragging,last
- ui.page:on(hit.InputBegan,function(input)
+ page:on(hit.InputBegan,function(input)
   if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then dragging=input;last=Vector2.new(input.Position.X,input.Position.Y) end
  end)
- ui.page:on(Input.InputChanged,function(input)
+ page:on(Input.InputChanged,function(input)
   if not dragging or (input~=dragging and input.UserInputType~=Enum.UserInputType.MouseMovement) then return end
   local pos=Vector2.new(input.Position.X,input.Position.Y);local delta=pos-last;last=pos
   yaw-=delta.X*.012;pitch=math.clamp(pitch+delta.Y*.009,-.9,.9);fit()
  end)
- ui.page:on(Input.InputEnded,function(input) if dragging==input or input.UserInputType==Enum.UserInputType.MouseButton1 then dragging=nil end end)
- local pending=false
- ui:watch(function()
-  if snapshot==a.s or pending then return end
-  pending=true
-  task.delay(.12,function()
-   pending=false
-   if ui.page.dead or not vp.Parent then return end
-   snapshot=a.s
-   pcall(function() fx:step(rig,previewSettings(),0) end)
-  end)
+ page:on(Input.InputEnded,function(input) if dragging==input or input.UserInputType==Enum.UserInputType.MouseButton1 then dragging=nil end end)
+ local elapsed=0
+ page:on(game:GetService("RunService").Heartbeat,function(dt)
+  if page.dead or not vp.Parent then return end
+  elapsed+=dt;if elapsed<1/30 then return end;elapsed=0
+  if not rig then
+   if player and player.Character and player.Character:FindFirstChild("Head") and player.Character:FindFirstChild("HumanoidRootPart") then refresh(player.Character) end
+   return
+  end
+  local changed=snapshot~=a.s
+  if changed then snapshot=a.s;settings=cosmeticSettings(snapshot,item,kind) end
+  local ok=pcall(function() fx:step(rig,settings,os.clock()) end)
+  if not ok then label.Text="Effect unavailable";label.Visible=true;return end
+  if label.Visible then label.Visible=false;changed=true end
+  if changed then fitEffect() end
  end)
 end
--- Reuse twelve 2D cards; only the selected effect has a persistent 3D viewport.
+-- One live 3D viewport; the catalog does not render twelve animated rigs.
 local function visualsHub(a,kind,ui)
  local items={}
  if kind=="Halos" then
