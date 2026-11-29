@@ -515,7 +515,7 @@ end
 -- Only one temporary rig exists at a time; the cache stores plain numeric data.
 local thumbnailCache={}
 local function thumbnailGeometry(item,kind)
- local key=kind..":"..item.id
+ local key=kind..":"..item.id..(if kind=="Halos" then ":solid-v4" else "")
  if thumbnailCache[key] then return thumbnailCache[key] end
  local folder=Instance.new("Folder")
  local fx=Avatar.new(folder,true)
@@ -547,7 +547,7 @@ local function thumbnailGeometry(item,kind)
    table.sort(data,function(a,b) return a.length>b.length end)
    while #data>96 do table.remove(data) end
    table.sort(data,function(a,b) return a.depth<b.depth end)
-   for _,v in data do v.x=50+(v.x-cx)*scale;v.y=50+(v.y-cy)*scale;v.length=math.max(1,v.length*scale);v.width=math.clamp(v.width*scale,1,15) end
+   for _,v in data do v.x=50+(v.x-cx)*scale;v.y=50+(v.y-cy)*scale;v.length=math.max(1,v.length*scale);v.width=math.clamp(v.width*scale,1,if kind=="Halos" then 24 else 15) end
   end
  end)
  pcall(function() fx:clear() end);folder:Destroy()
@@ -592,8 +592,16 @@ local function effectThumbnail(ui,card,a,item,kind)
   return
  end
  local focus=if kind=="Halos" then Vector3.new(0,4.1,0) else Vector3.new(0,1.8,.5)
+ if kind=="Halos" then
+  local lo,hi=math.huge,-math.huge
+  for _,part in fx.parts do
+   lo=math.min(lo,part.Position.Y-part.Size.Y*.5)
+   hi=math.max(hi,part.Position.Y+part.Size.Y*.5)
+  end
+  if lo<hi then focus=Vector3.new(0,(lo+hi)*.5,0) end
+ end
  local yaw=if kind=="Halos" then .42 else 0
- local pitch=if kind=="Halos" then .48 else .14
+ local pitch=if kind=="Halos" then .28 else .14
  local radius=if kind=="Halos" then 2.0 else 4.1
  local function fit()
   local size=vp.AbsoluteSize
@@ -662,7 +670,7 @@ local function visualsHub(a,kind,ui)
   end
  end
  local host=ui.catalogHost
- local title=U.label(host,kind:upper().."  /  COLLECTION",14,UDim2.fromOffset(12,5),UDim2.new(1,-24,0,30));title.Font=Enum.Font.Code
+ local title=U.label(host,kind:upper()..(if kind=="Halos" then "  /  SOLID 3D V4" else "  /  COLLECTION"),14,UDim2.fromOffset(12,5),UDim2.new(1,-24,0,30));title.Font=Enum.Font.Code
  local grid=U.frame(host,"CardGrid",UDim2.fromOffset(9,40),UDim2.new(1,-18,1,-86),nil,1)
  U.new("UIGridLayout",{CellSize=UDim2.new(.25,-5,1/3,-5),CellPadding=UDim2.fromOffset(6,6),FillDirectionMaxCells=4,SortOrder=Enum.SortOrder.LayoutOrder},grid)
  local footer=U.frame(host,"CatalogPager",UDim2.new(0,9,1,-37),UDim2.new(1,-18,0,29),nil,1)
@@ -724,7 +732,7 @@ local function visualsHub(a,kind,ui)
    if kind=="Halos" then
     if item.classic then
      ed:colorPicker("haloColor")
-     ed:note("Solid 3D band · radial width and vertical depth · head-relative position.",42)
+     ed:note("Solid 3D V4 · shaded body and luminous top surface.",42)
      for _,k in {"haloRadius","haloHeight","haloSpin","haloRainbow","haloDetail","haloWalk","haloGlow"} do ed:control(k) end
     else
      local k=item.key;ed:colorPicker(k.."Color");ed:colorPicker(k.."Secondary")

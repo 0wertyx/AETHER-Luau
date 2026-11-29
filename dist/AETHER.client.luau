@@ -57,7 +57,7 @@ local function segment(p,a,b,thick)
 end
 -- Solid halo band: the cross section has independent radial width and vertical
 -- depth. Overlap joins slightly rather than leaving a gap between chords.
-local function haloBeam(p,a,b,up,width,depth,overlap)
+local function haloBeam(p,a,b,up,width,depth,overlap,cap)
  local delta=b-a
  local length=delta.Magnitude
  if length<.001 then p.Transparency=1;return end
@@ -65,7 +65,27 @@ local function haloBeam(p,a,b,up,width,depth,overlap)
  if math.abs(direction:Dot(up))>.96 then up=if math.abs(direction.Y)<.96 then Vector3.yAxis else Vector3.xAxis end
  local size=Vector3.new(width,depth,length+math.max(.002,overlap or width*.35))
  if p.Size~=size then p.Size=size end
- p.CFrame=CFrame.lookAt((a+b)*.5,b,up)
+ local cf=CFrame.lookAt((a+b)*.5,b,up)
+ p.CFrame=cf
+ if cap then
+  local capDepth=math.max(.025,depth*.19)
+  local capSize=Vector3.new(width*.78,capDepth,size.Z)
+  if cap.Size~=capSize then cap.Size=capSize end
+  cap.CFrame=cf*CFrame.new(0,(depth+capDepth)*.5-.005,0)
+ end
+end
+-- Two visible surfaces with independent lighting, not one washed-out neon line.
+local function haloFinish(body,cap,color,opacity,glow)
+ local bodyColor=color:Lerp(Color3.new(.08,.06,.12),.30)
+ local capColor=color:Lerp(Color3.new(1,1,1),.20)
+ local material=if glow>.15 then Enum.Material.Neon else Enum.Material.SmoothPlastic
+ if body.Color~=bodyColor then body.Color=bodyColor end
+ if body.Transparency~=1-opacity then body.Transparency=1-opacity end
+ if cap then
+  if cap.Color~=capColor then cap.Color=capColor end
+  if cap.Material~=material then cap.Material=material end
+  if cap.Transparency~=1-opacity then cap.Transparency=1-opacity end
+ end
 end
 -- Each path is traced from one half of the supplied drawing in image coordinates.
 -- Mirror the path around the centre seam, retaining gaps and internal facet lines.
@@ -125,7 +145,7 @@ local function haloV2Paths(index,count,detail)
   local pts={}
   segments=math.max(10,math.floor(segments*density))
   for i=0,segments do local t=i/segments*math.pi*2;pts[#pts+1]=Vector3.new(x+math.cos(t)*r,y,z+math.sin(t)*r) end
-  pts.bandWidth=width or .115
+  pts.bandWidth=width or .16
   paths[#paths+1]=pts
  end
  local function triangle(x,z,r,rot,y)
@@ -141,20 +161,20 @@ local function haloV2Paths(index,count,detail)
    triangle(math.cos(t)*r,math.sin(t)*r,size,t+math.pi*.4,if index==6 then (n%3-1)*.16 else 0)
   end
  elseif index==2 or index==3 then
-  ring(0,0,.90,0,48,.25)
-  if index==3 then ring(0,0,.745,.28,40,.19) end
+  ring(0,0,.90,0,48,.34)
+  if index==3 then ring(0,0,.745,.47,40,.26) end
  elseif index==4 or index==5 then
   local n=if index==5 then count-1 else count
-  if index==5 then ring(0,0,.24,0,20,.10) end
+  if index==5 then ring(0,0,.24,0,20,.14) end
   for j=1,n do
    local t=(j-1)/n*math.pi*2
    local orbit=if index==5 then .68 else .96
    local x,z=math.cos(t)*orbit,math.sin(t)*orbit
    local y=if index==4 then math.sin(t*2)*.13 else 0
-   ring(x,z,.25,y,20,.10)
+   ring(x,z,.25,y,20,.15)
   end
  else
-  ring(0,0,1,0,40,.15)
+  ring(0,0,1,0,40,.25)
   for n=1,count do
    local t=(n-1)/count*math.pi*2;local delta=math.pi/count
    paths[#paths+1]={Vector3.new(math.cos(t-delta),0,math.sin(t-delta)),Vector3.new(math.cos(t)*1.10,.45,math.sin(t)*1.10),Vector3.new(math.cos(t+delta),0,math.sin(t+delta))}
@@ -165,7 +185,7 @@ end
 function A.new(parent,preview)
  return setmetatable({
   parent=parent,preview=preview,feathers={},trims={},beads={},ornaments={},
-  parts={},frames={},geoWings={},geoHalos={},haloV2={},sketchEdges={},diamonds={},diamondTime={},key="",paintAt=-1,walk=0,phase=0,lastAt=nil
+  parts={},frames={},geoWings={},geoHalos={},haloV2={},haloCaps={},sketchEdges={},diamonds={},diamondTime={},key="",paintAt=-1,walk=0,phase=0,lastAt=nil
  },A)
 end
 function A:clear()
@@ -173,12 +193,18 @@ function A:clear()
  self.root=nil;self.highlight=nil;self.emitter=nil;self.trail=nil;self.light=nil;self.neonEnergy=0;self.neonHP=nil
  self.key="";self.char=nil;self.lastAt=nil;self.walk=0;self.phase=0;self.glowKey=nil;self.bindSettings=nil;self.bindBody=nil;self.bindHead=nil;self.settings=nil
  table.clear(self.feathers);table.clear(self.trims);table.clear(self.beads)
- table.clear(self.ornaments);table.clear(self.parts);table.clear(self.frames);table.clear(self.geoWings);table.clear(self.geoHalos);table.clear(self.haloV2);table.clear(self.sketchEdges);table.clear(self.diamonds);table.clear(self.diamondTime)
+ table.clear(self.ornaments);table.clear(self.parts);table.clear(self.frames);table.clear(self.geoWings);table.clear(self.geoHalos);table.clear(self.haloV2);table.clear(self.haloCaps);table.clear(self.sketchEdges);table.clear(self.diamonds);table.clear(self.diamondTime)
 end
 function A:add(partInstance)
  partInstance:SetAttribute("AetherEmissive",partInstance.Material==Enum.Material.Neon)
  table.insert(self.parts,partInstance)
  return partInstance
+end
+function A:haloPart(name)
+ local base=self:add(part(self.root,name,Vector3.one,Enum.PartType.Block,false))
+ local top=self:add(part(self.root,"HaloBandTop",Vector3.one,Enum.PartType.Block,false))
+ self.haloCaps[base]=top
+ return base
 end
 function A:bind(char,body,head,s)
  if self.bindSettings==s and self.bindBody==body and self.bindHead==head and (not self.root or self.root.Parent) then return end
@@ -254,7 +280,7 @@ function A:bind(char,body,head,s)
   if s.haloStyle=="Infinity" then sides=if hdetail=="Balanced" then 24 elseif hdetail=="Ultra" then 48 else 40 end
   for ring=1,(if s.haloStyle=="Double Diamond" then 2 else 1) do
    local edges={}
-   for i=1,sides do edges[i]=self:add(part(self.root,"GeometricHaloEdge",Vector3.one,Enum.PartType.Block,true)) end
+   for i=1,sides do edges[i]=self:haloPart("GeometricHaloEdge") end
    table.insert(self.geoHalos,{ring=ring,edges=edges,sides=sides})
   end
   for i=1,math.min(sides,8) do
@@ -266,7 +292,7 @@ function A:bind(char,body,head,s)
   local second=is(s.haloStyle,"Binary","Double Ring","Solar","Lunar","Orbitals","Prism","Eclipse","Lotus")
   for ring,count in {outer,if second then inner else 0} do
    for index=1,count do
-    local p=self:add(part(self.root,"HaloSegment",Vector3.one,Enum.PartType.Block,true))
+    local p=self:haloPart("HaloSegment")
     table.insert(self.beads,{p=p,ring=ring,index=index,count=count})
    end
   end
@@ -288,8 +314,8 @@ function A:bind(char,body,head,s)
      layer.horizontal=math.max(layer.horizontal,Vector2.new(p.X,p.Z).Magnitude)
     end
     local edges={}
-    for i=1,#points-1 do edges[i]=self:add(part(self.root,"HaloV2Outline",Vector3.one,Enum.PartType.Block,true)) end
-    table.insert(layer.paths,{points=points,edges=edges,width=points.bandWidth or .115})
+    for i=1,#points-1 do edges[i]=self:haloPart("HaloV2Band") end
+    table.insert(layer.paths,{points=points,edges=edges,width=points.bandWidth or .20})
    end
    table.insert(self.haloV2,layer)
   end
@@ -501,7 +527,7 @@ function A:step(char,s,t)
  local haloMount=CFrame.lookAt(head.Position,head.Position+flat.Unit,Vector3.yAxis)
  local hRadius=s.haloRadius/100
  local legacyTilt=if is(s.haloStyle,"Orbitals","Prism","Eclipse") then .97 elseif s.haloStyle=="Lunar" then .44 elseif s.haloStyle=="Spiral" then .46 else .25 end
- local legacyExtent=hRadius*(math.sin(legacyTilt)+.15)+.20
+ local legacyExtent=hRadius*(math.sin(legacyTilt)+.22)+.24
  if is(s.haloStyle,"Crown","Thorns","Starfall") then legacyExtent+=.25 end
  local haloY=math.max(s.haloHeight/100+.07,head.Size.Y*.5+.12+legacyExtent)
   +math.sin(time*1.8)*.025+bob*.07
@@ -513,7 +539,7 @@ function A:step(char,s,t)
   local phase=time*s[k.."Spin"]*.012
   local tilt=math.rad(s[k.."Tilt"])
   local thickness=s[k.."Thickness"]/100
-  local extent=radius*(layer.vertical+layer.horizontal*math.abs(math.sin(tilt))+.16*thickness)
+  local extent=radius*(layer.vertical+layer.horizontal*math.abs(math.sin(tilt))+.24*thickness)
   local height=math.max(s[k.."Height"]/100+math.sin(time*1.8)*.025,stackTop+.06+extent)
   stackTop=height+extent
   local basis=haloMount*CFrame.new(0,height,0)*CFrame.Angles(tilt,phase,0)
@@ -522,17 +548,14 @@ function A:step(char,s,t)
   local glow=s[k.."Glow"]/100
   for j,path in layer.paths do
    local col=primary:Lerp(secondary,(j-1)/math.max(1,#layer.paths-1))
-   local width=math.max(.025,path.width*radius*thickness)
-   local depth=math.max(.025,.13*radius*thickness)
-   local material=if glow>.15 then Enum.Material.Neon else Enum.Material.SmoothPlastic
-   local color=if glow>.15 then col:Lerp(Color3.new(1,1,1),glow*.12) else col
+   local width=math.max(.045,path.width*radius*thickness)
+   local depth=math.max(.045,math.min(.31,path.width*1.2)*radius*thickness)
    for i,edge in path.edges do
     local x=basis:PointToWorldSpace(path.points[i]*radius)
     local y=basis:PointToWorldSpace(path.points[i+1]*radius)
-    haloBeam(edge,x,y,basis.UpVector,width,depth,width*.55)
-    if edge.Color~=color then edge.Color=color end
-    if edge.Transparency~=1-opacity then edge.Transparency=1-opacity end
-    if edge.Material~=material then edge.Material=material end
+    local cap=self.haloCaps[edge]
+    haloBeam(edge,x,y,basis.UpVector,width,depth,width*.55,cap)
+    haloFinish(edge,cap,col,opacity,glow)
    end
   end
  end
@@ -549,8 +572,8 @@ function A:step(char,s,t)
   local previous=point(0)
   for i,p in g.edges do
    local nextPoint=point(i)
-   haloBeam(p,previous,nextPoint,basis.UpVector,.16*hRadius,.14*hRadius,.10*hRadius)
-   p.Transparency=0;previous=nextPoint
+   haloBeam(p,previous,nextPoint,basis.UpVector,.26*hRadius,.27*hRadius,.15*hRadius,self.haloCaps[p])
+   previous=nextPoint
   end
  end
  for _,b in self.beads do
@@ -572,11 +595,10 @@ function A:step(char,s,t)
    return ringBasis:PointToWorldSpace(Vector3.new(math.sin(theta)*r,rise,math.cos(theta)*r))
   end
   local crown=is(style,"Crown","Thorns","Starfall") and b.index%4==0 and ring==1
-  local width=(if ring==2 then .145 else .23)*hRadius
-  local depth=(if crown then .28 elseif ring==2 then .12 else .16)*hRadius
+  local width=(if ring==2 then .25 else .36)*hRadius
+  local depth=(if crown then .43 elseif ring==2 then .24 else .32)*hRadius
   local overlap=width*math.tan(math.pi/b.count)+.003
-  haloBeam(b.p,point(t0),point(t0+math.pi*2/b.count),ringBasis.UpVector,width,depth,overlap)
-  b.p.Transparency=0
+  haloBeam(b.p,point(t0),point(t0+math.pi*2/b.count),ringBasis.UpVector,width,depth,overlap,self.haloCaps[b.p])
  end
  for _,o in self.ornaments do
   local style=s.haloStyle
@@ -619,11 +641,15 @@ function A:step(char,s,t)
    g.gem.Color=accent
   end
   for _,g in self.geoHalos do
-   for i,p in g.edges do p.Color=if s.haloRainbow then Color3.fromHSV((time*.10+i/#g.edges)%1,.55,1) else haloColor:Lerp(accent,i/#g.edges*.5) end
+   for i,p in g.edges do
+    local col=if s.haloRainbow then Color3.fromHSV((time*.10+i/#g.edges)%1,.55,1) else haloColor:Lerp(accent,i/#g.edges*.5)
+    haloFinish(p,self.haloCaps[p],col,1,s.haloGlow/100)
+   end
   end
   for _,b in self.beads do
-   b.p.Color=if s.haloRainbow then Color3.fromHSV((time*.1+b.index/b.count+(.23*(b.ring-1)))%1,.58,1)
+   local col=if s.haloRainbow then Color3.fromHSV((time*.1+b.index/b.count+(.23*(b.ring-1)))%1,.58,1)
     else (if b.ring==2 then haloColor:Lerp(accent,.28) else haloColor)
+   haloFinish(b.p,self.haloCaps[b.p],col,1,s.haloGlow/100)
   end
   for _,o in self.ornaments do
    o.p.Color=if s.haloRainbow then Color3.fromHSV((time*.1+o.index/o.count)%1,.5,1)
@@ -6226,7 +6252,7 @@ end
 -- Only one temporary rig exists at a time; the cache stores plain numeric data.
 local thumbnailCache={}
 local function thumbnailGeometry(item,kind)
- local key=kind..":"..item.id
+ local key=kind..":"..item.id..(if kind=="Halos" then ":solid-v4" else "")
  if thumbnailCache[key] then return thumbnailCache[key] end
  local folder=Instance.new("Folder")
  local fx=Avatar.new(folder,true)
@@ -6258,7 +6284,7 @@ local function thumbnailGeometry(item,kind)
    table.sort(data,function(a,b) return a.length>b.length end)
    while #data>96 do table.remove(data) end
    table.sort(data,function(a,b) return a.depth<b.depth end)
-   for _,v in data do v.x=50+(v.x-cx)*scale;v.y=50+(v.y-cy)*scale;v.length=math.max(1,v.length*scale);v.width=math.clamp(v.width*scale,1,15) end
+   for _,v in data do v.x=50+(v.x-cx)*scale;v.y=50+(v.y-cy)*scale;v.length=math.max(1,v.length*scale);v.width=math.clamp(v.width*scale,1,if kind=="Halos" then 24 else 15) end
   end
  end)
  pcall(function() fx:clear() end);folder:Destroy()
@@ -6303,8 +6329,16 @@ local function effectThumbnail(ui,card,a,item,kind)
   return
  end
  local focus=if kind=="Halos" then Vector3.new(0,4.1,0) else Vector3.new(0,1.8,.5)
+ if kind=="Halos" then
+  local lo,hi=math.huge,-math.huge
+  for _,part in fx.parts do
+   lo=math.min(lo,part.Position.Y-part.Size.Y*.5)
+   hi=math.max(hi,part.Position.Y+part.Size.Y*.5)
+  end
+  if lo<hi then focus=Vector3.new(0,(lo+hi)*.5,0) end
+ end
  local yaw=if kind=="Halos" then .42 else 0
- local pitch=if kind=="Halos" then .48 else .14
+ local pitch=if kind=="Halos" then .28 else .14
  local radius=if kind=="Halos" then 2.0 else 4.1
  local function fit()
   local size=vp.AbsoluteSize
@@ -6373,7 +6407,7 @@ local function visualsHub(a,kind,ui)
   end
  end
  local host=ui.catalogHost
- local title=U.label(host,kind:upper().."  /  COLLECTION",14,UDim2.fromOffset(12,5),UDim2.new(1,-24,0,30));title.Font=Enum.Font.Code
+ local title=U.label(host,kind:upper()..(if kind=="Halos" then "  /  SOLID 3D V4" else "  /  COLLECTION"),14,UDim2.fromOffset(12,5),UDim2.new(1,-24,0,30));title.Font=Enum.Font.Code
  local grid=U.frame(host,"CardGrid",UDim2.fromOffset(9,40),UDim2.new(1,-18,1,-86),nil,1)
  U.new("UIGridLayout",{CellSize=UDim2.new(.25,-5,1/3,-5),CellPadding=UDim2.fromOffset(6,6),FillDirectionMaxCells=4,SortOrder=Enum.SortOrder.LayoutOrder},grid)
  local footer=U.frame(host,"CatalogPager",UDim2.new(0,9,1,-37),UDim2.new(1,-18,0,29),nil,1)
@@ -6435,7 +6469,7 @@ local function visualsHub(a,kind,ui)
    if kind=="Halos" then
     if item.classic then
      ed:colorPicker("haloColor")
-     ed:note("Solid 3D band · radial width and vertical depth · head-relative position.",42)
+     ed:note("Solid 3D V4 · shaded body and luminous top surface.",42)
      for _,k in {"haloRadius","haloHeight","haloSpin","haloRainbow","haloDetail","haloWalk","haloGlow"} do ed:control(k) end
     else
      local k=item.key;ed:colorPicker(k.."Color");ed:colorPicker(k.."Secondary")
