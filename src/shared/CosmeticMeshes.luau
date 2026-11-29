@@ -23,6 +23,7 @@ M.assets={
  ["Cosmic"]={meshes={115693184243201},textures={86203440571221},kind="halo"},
  ["Double Diamond"]={meshes={99225929902162},textures={75020033092506},kind="halo"},
  ["Fallen Fragments"]={meshes={103625728312236},textures={107732817290356},kind="halo"},
+ ["Manji (卍)"]={meshes={92756541603414},textures={92436101209399},kind="halo",allowStatic=true,tint=true},
  ["Hexagon"]={meshes={90516057382091},textures={77635458723939},kind="halo"},
  ["Lunar"]={meshes={112825241648776},textures={107732817290356},kind="halo"},
  ["Octagon"]={meshes={122862754705455},textures={86203440571221},kind="halo"},
@@ -119,7 +120,11 @@ local function request(def)
     part.Massless=true;part.CastShadow=false
     part:SetAttribute("AetherEmissive",false)
     part.Size=mesh:GetSize()
-    local _,base=rig(mesh,part,mesh:GetCenter(),i,def.kind)
+    local base=Vector3.zero
+    if not def.allowStatic or #mesh:GetBones()>0 then
+     local _,origin=rig(mesh,part,mesh:GetCenter(),i,def.kind)
+     base=origin
+    end
     local anchor=Vector3.zero
     if def.kind=="kagune" then anchor=Vector3.new((i%2==0 and 1 or -1)*.12,i<=2 and .08 or -.08,0) end
     part.CFrame=CFrame.new(anchor-base)
@@ -220,6 +225,7 @@ local haloMotion={
  Void={.42,.12,.065,.09},Celestial={.58,.08,.06,.07},
  Stellaris={.84,.23,.075,.20},Cosmic={.72,.21,.08,.17},
  ["Cluster Halo"]={.65,.12,.08,.14},["Fallen Fragments"]={.48,.19,.09,.18},
+ ["Manji (卍)"]={.65,.035,.045,0},
 }
 function M.step(record,char,body,head,s,time,walk)
  local def=record.def
@@ -267,6 +273,16 @@ function M.step(record,char,body,head,s,time,walk)
  end
  target=target*CFrame.Angles(0,math.rad(def.yaw),0)
  if target~=record.lastTarget then model:PivotTo(target);record.lastTarget=target end
+ if halo and def.tint then
+  local hex=(s.haloColor or "FFFFFF"):gsub("#","")
+  local rgb=tonumber(hex,16) or 0xFFFFFF
+  local color=if s.haloRainbow and not still then Color3.fromHSV((time*.12)%1,.55,1) else Color3.fromRGB(math.floor(rgb/65536)%256,math.floor(rgb/256)%256,rgb%256)
+  local material=if (s.haloGlow or 0)>0 then Enum.Material.Neon else Enum.Material.SmoothPlastic
+  if record.tintColor~=color or record.tintMaterial~=material then
+   record.tintColor=color;record.tintMaterial=material
+   for _,p in ipairs(record.parts) do p.Color=color;p.Material=material end
+  end
+ end
  local hz=60
  local changed=record.still~=still
  if not changed and (still or (record.lastPose and now-record.lastPose<1/hz)) then return end
