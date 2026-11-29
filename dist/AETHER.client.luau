@@ -3814,8 +3814,11 @@ function H:reticle(s,f,t)
   self.reticlePaint=nil
  end
  local tm=if s.reduce or not s.reticleMotion then 0 else t*s.reticleSpeed/100
- self.reticleRoot.Rotation=if style=="Orbit" or style=="Star" or style=="Petal" or style=="Compass" or style=="Double Ring" then tm*22 else 0
- local col=if s.reticleRainbow then Color3.fromHSV((tm*.12)%1,.55,1) else U.hex(s.reticleColor)
+ local ordinaryRotates=style=="Orbit" or style=="Star" or style=="Petal" or style=="Compass" or style=="Double Ring" or style=="Cross" or style=="Split Cross" or style=="Corners" or style=="Diamond" or style=="Triangle" or style=="Hexagon"
+ self.reticleRoot.Rotation=if ordinaryRotates then (tm*22)%360 else 0
+ -- Color cycling is independent of the rotation toggle and rotation speed.
+ local hueTime=if style=="Manji (卍)" then tm elseif s.reduce then 0 else t
+ local col=if s.reticleRainbow then Color3.fromHSV((hueTime*.12)%1,.55,1) else U.hex(s.reticleColor)
  if self.reticlePaint~=col then
   self.reticlePaint=col
   for i=1,self.reticleUsed do
