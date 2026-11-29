@@ -217,7 +217,7 @@ function H:setStyle(s)
 end
 function H:reticle(s,f,t)
  local widget=self.widgets.cross
- widget.p.Visible=s.cross and s.lockReticle~="None" and (self.preview or f.shiftLock==true)
+ widget.p.Visible=s.cross and s.lockReticle~="None" and (self.preview or f.shiftLock==true or (s.reticleAlways and f.reticleAvailable==true))
  if not widget.p.Visible then return end
  if not self.preview then widget.p.AnchorPoint=Vector2.new(.5,.5);widget.p.Position=UDim2.fromScale(.5,.5);widget.p.Rotation=0 end
  local scale=(if self.preview then self.factor or 1 else 1)*s.crossScale/100
