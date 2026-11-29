@@ -2545,7 +2545,7 @@ function UI:buildQuick()
  end
  -- General camera and reticle settings share the same persisted values as Interface.
  q:title("CAMERA","camera")
- for _,k in {"cameraMode","fov","shoulder","cameraHeight","radius","orbitSpeed","follow"} do q:control(k) end
+ for _,k in {"cameraMode","fov","shoulder","cameraHeight","radius","orbitSpeed","follow","cameraThrough","cameraThroughFade"} do q:control(k) end
  q:title("SHIFT LOCK","lock")
  for _,k in {"lockKey","blockShift","lockReticle","cross","crossScale","crossAlpha","reticleSize","reticleStroke","reticleColor","reticleRainbow","reticleMotion","reticleSpeed","reticleNeon","reticleGlow","reticleGlowRadius","reticleGlowPulse"} do q:control(k) end
  -- Existing game-specific sections remain unchanged.
@@ -6597,7 +6597,7 @@ function E.render(a,tab,ui)
   ui:watch(function() peerStatus.Text=if a.peers then a.peers.status else "Peer relay unavailable" end)
   airControls(ui,a)
   ui:title("CAMERA")
-  preset(ui,a,"Camera");ui:group("Camera")
+  preset(ui,a,"Camera");ui:group("Camera");ui:note("Camera Through is an experimental desktop Follow controller. Turn it off to return to normal collision. M2 rotates, wheel zooms.",48)
   ui:title("CUSTOM LOCK / KEYBIND")
   local keyButton=U.button(ui:row(38,"LockKeyCapture"),"")
   keyButton.Size=UDim2.new(1,-8,1,-8);keyButton.Position=UDim2.fromOffset(4,4)
@@ -7246,7 +7246,7 @@ toggle("Neon","neon","Character outline",false);range("Neon","neonFill","Body ti
 toggle("Ambient","ambient","Apply local atmosphere",false);color("Ambient","skyA","High sky","282057");color("Ambient","skyB","Horizon","8C70C2");color("Ambient","skyC","Ground light","EAB6CD");range("Ambient","fog","Fog density %",35,0,90);range("Ambient","bloom","Legacy bloom (inactive)",0,0,100);range("Ambient","time","Time (tenths of an hour)",166,0,239);range("Ambient","light","Brightness %",105,25,180);range("Ambient","saturation","Saturation %",9,-85,85);range("Ambient","blur","Depth blur",0,0,16);range("Ambient","fade","Atmosphere fade (ms)",700,0,3500);range("Ambient","worldContrast","Contrast %",0,-80,80);range("Ambient","worldExposure","Exposure %",0,-100,100);range("Ambient","worldGlare","Atmospheric glare %",0,0,100);range("Ambient","worldRays","Sun rays %",0,0,100);range("Ambient","worldFocus","Depth of field %",0,0,100);range("Ambient","worldFocusDistance","Focus distance (studs)",60,8,250);range("Ambient","worldBloomSize","Bloom radius",26,0,56);toggle("Ambient","starfall","Falling shapes",false);choice("Ambient","starfallShape","Falling shape","Rounded Star",{"Mixed","Rounded Star","Soft Star","Sparkle","Long Sparkle","Six Point Star","Eight Point Star","Circle","Rounded Square","Diamond","Rounded Triangle","Rounded Hexagon","Rounded Pentagon","Heart"});range("Ambient","starfallRotation","Star rotation (degrees/sec)",8,0,25);choice("Ambient","starfallMaterial","Star material","Neon",{"Neon","Glass","SmoothPlastic","Metal"});range("Ambient","starfallCount","Star count",8,1,16);range("Ambient","starfallSpeed","Fall speed (studs/sec)",35,10,90);range("Ambient","starfallSize","Star size (tenths of stud)",18,5,40);range("Ambient","starfallOpacity","Star opacity %",85,10,100);range("Ambient","starfallGlow","Star neon glow %",80,0,100);toggle("Ambient","starfallTail","Star streaks",true);toggle("Ambient","starfallRainbow","Rainbow stars",false);color("Ambient","starfallA","Star color start","E5D1FF");color("Ambient","starfallB","Star color end","83CFFF")
 toggle("Indicators","indicators","Directional indicators",true);choice("Indicators","shape","Indicator shape","Soft Triangle",S.shapes);range("Indicators","size","Size (px)",31,14,72);range("Indicators","corners","Corner softness %",30,0,100);range("Indicators","edge","Distance from edges %",11,4,30);range("Indicators","turn","Rotation smoothing (ms)",180,0,800);range("Indicators","ink","Neon intensity %",60,0,100);range("Indicators","spread","Neon spread (px)",6,0,18);range("Indicators","arrowAlpha","Opacity %",95,10,100);range("Indicators","arrowSpeed","Animation speed %",100,40,220);color("Indicators","arrowA","Gradient start","BFA2FF");color("Indicators","arrowB","Gradient end","FF9ECE");toggle("Indicators","arrowRainbow","Rainbow gradient",false);toggle("Indicators","pulse","Pulsation",true);choice("Indicators","labels","Arrow labels","Both",{"Off","Name","Distance","Both"});toggle("Indicators","nearby","Nearby nameplates",false);range("Indicators","reach","Tracking range (studs)",800,50,2500)
 toggle("Cursor","cursor","Custom game pointer",false);choice("Cursor","cursorShape","Pointer shape","Rounded Triangle",{"Rounded Triangle","Soft Arrow","Diamond","Orbit","Spark","Chevron","Neon Pointer","Arrowhead","Split Arrow","Needle","Crystal","Spear","Star Pointer","Compass","Crosshair","Heart","Image"});range("Cursor","cursorSize","Pointer size",30,12,72);range("Cursor","cursorGlow","Pointer glow %",55,0,100);choice("Cursor","cursorPalette","Desktop AETHER palette","Aurora",{"Aurora","Sunset","Ocean","Rainbow","Mono","Custom"});range("Cursor","hotX","Hotspot X %",19,0,100);range("Cursor","hotY","Hotspot Y %",8,0,100);color("Cursor","cursorA","Gradient start","BA99FF");color("Cursor","cursorB","Gradient end","69D9FA");toggle("Cursor","cursorRainbow","Rainbow pointer",true);range("Cursor","cursorSpeed","Gradient speed %",65,10,200);choice("Cursor","cursorAnimation","Cursor animation","Sway",{"Off","Breathe","Sway","Spin","Pulse"});range("Cursor","cursorMotionSpeed","Animation speed %",100,20,200);toggle("Cursor","cursorTrail","Cursor motion trail",false);choice("Cursor","cursorTrailStyle","Trail style","Triple",{"Triple","Single","Dots"});range("Cursor","cursorTrailLength","Trail lifetime (ms)",220,80,450);range("Cursor","cursorTrailWidth","Trail width (tenths of px)",12,5,35);range("Cursor","cursorTrailSpread","Trail spacing (px)",6,2,16);range("Cursor","cursorTrailGlow","Trail glow %",65,0,100);color("Cursor","cursorTrailA","Trail start","F5E5FF");color("Cursor","cursorTrailB","Trail end","9B6BFF");range("Cursor","cursorOffsetX","Pointer offset X (px)",0,-120,120);range("Cursor","cursorOffsetY","Pointer offset Y (px)",0,-120,120);toggle("Cursor","cursorDebug","Show hotspot marker",false);def("Cursor","image","Roblox image asset ID","asset","")
-toggle("Camera","camera","Enable camera settings",false);choice("Camera","cameraMode","Camera mode","Follow",{"Follow","Orbit"});range("Camera","fov","Field of view",70,40,105);range("Camera","shoulder","Shoulder offset (tenths)",16,-35,35);range("Camera","cameraHeight","Height offset (tenths)",2,-10,35);range("Camera","radius","Orbit radius (studs)",9,4,24);range("Camera","orbitSpeed","Orbit rate (degrees/s)",18,-65,65);range("Camera","follow","Follow smoothing (ms)",140,0,750);toggle("Interaction","lock","Custom camera lock",false);toggle("Interaction","bunnyHop","Bunny Hop (hold Space)",false);toggle("Interaction","airControl","Air Redirection",true);range("Interaction","airControlStrength","Air steering strength %",75,0,100);range("Interaction","airControlSpeed","Air movement speed %",125,100,200);def("Interaction","airTiltAngle","Air tilt angle (degrees)", "angle",40,0,360);toggle("Interaction","peerVisuals","Share and see AETHER cosmetics",false);choice("Interaction","peerQuality","Peer rendering quality","Balanced",{"Low","Balanced","High"});toggle("Interaction","gameInputPassthrough","Legacy input passthrough (unused)",false);toggle("Interaction","blockShift","Block both Shift keys",false);S.lockKeys={};for _,key in Enum.KeyCode:GetEnumItems() do if key~=Enum.KeyCode.Unknown then table.insert(S.lockKeys,key.Name) end end;choice("Interaction","lockKey","Lock keybind","LeftAlt",S.lockKeys);choice("Interaction","lockReticle","Shift-lock reticle","Orbit",{"None","Dot","Ring","Orbit","Cross","Split Cross","Diamond","Triangle","Hexagon","Star","Corners","Compass","Double Ring","Petal","Manji (卍)"});toggle("Interaction","reticleAlways","Always show reticle",false);range("Interaction","reticleSize","Reticle size (px)",28,12,64);range("Interaction","reticleStroke","Reticle thickness (px)",2,1,5);color("Interaction","reticleColor","Reticle color","C8A6FF");toggle("Interaction","reticleRainbow","Rainbow reticle",false);toggle("Interaction","reticleMotion","Reticle animation",true);range("Interaction","reticleSpeed","Reticle animation %",70,0,200);toggle("Interaction","reticleNeon","Neon reticle glow",true);range("Interaction","reticleGlow","Reticle glow intensity %",65,0,100);range("Interaction","reticleGlowRadius","Reticle glow radius (px)",4,1,8);toggle("Interaction","reticleGlowPulse","Pulsating glow",true)
+toggle("Camera","camera","Enable camera settings",false);choice("Camera","cameraMode","Camera mode","Follow",{"Follow","Orbit"});range("Camera","fov","Field of view",70,40,105);range("Camera","shoulder","Shoulder offset (tenths)",16,-35,35);range("Camera","cameraHeight","Height offset (tenths)",2,-10,35);range("Camera","radius","Orbit radius (studs)",9,4,24);range("Camera","orbitSpeed","Orbit rate (degrees/s)",18,-65,65);range("Camera","follow","Follow smoothing (ms)",140,0,750);toggle("Camera","cameraThrough","Camera Through (experimental)",false);range("Camera","cameraThroughFade","Camera obstruction fade %",80,25,95);toggle("Interaction","lock","Custom camera lock",false);toggle("Interaction","bunnyHop","Bunny Hop (hold Space)",false);toggle("Interaction","airControl","Air Redirection",true);range("Interaction","airControlStrength","Air steering strength %",75,0,100);range("Interaction","airControlSpeed","Air movement speed %",125,100,200);def("Interaction","airTiltAngle","Air tilt angle (degrees)", "angle",40,0,360);toggle("Interaction","peerVisuals","Share and see AETHER cosmetics",false);choice("Interaction","peerQuality","Peer rendering quality","Balanced",{"Low","Balanced","High"});toggle("Interaction","gameInputPassthrough","Legacy input passthrough (unused)",false);toggle("Interaction","blockShift","Block both Shift keys",false);S.lockKeys={};for _,key in Enum.KeyCode:GetEnumItems() do if key~=Enum.KeyCode.Unknown then table.insert(S.lockKeys,key.Name) end end;choice("Interaction","lockKey","Lock keybind","LeftAlt",S.lockKeys);choice("Interaction","lockReticle","Shift-lock reticle","Orbit",{"None","Dot","Ring","Orbit","Cross","Split Cross","Diamond","Triangle","Hexagon","Star","Corners","Compass","Double Ring","Petal","Manji (卍)"});toggle("Interaction","reticleAlways","Always show reticle",false);range("Interaction","reticleSize","Reticle size (px)",28,12,64);range("Interaction","reticleStroke","Reticle thickness (px)",2,1,5);color("Interaction","reticleColor","Reticle color","C8A6FF");toggle("Interaction","reticleRainbow","Rainbow reticle",false);toggle("Interaction","reticleMotion","Reticle animation",true);range("Interaction","reticleSpeed","Reticle animation %",70,0,200);toggle("Interaction","reticleNeon","Neon reticle glow",true);range("Interaction","reticleGlow","Reticle glow intensity %",65,0,100);range("Interaction","reticleGlowRadius","Reticle glow radius (px)",4,1,8);toggle("Interaction","reticleGlowPulse","Pulsating glow",true)
 toggle("Interaction","inputOverlay","Show input overlay",false);toggle("Interaction","inputMouse","Show mouse buttons",true);range("Interaction","inputX","Input overlay X %",91,0,100);range("Interaction","inputY","Input overlay Y %",76,0,100);range("Interaction","inputScale","Input overlay size %",100,60,150);range("Interaction","inputOpacity","Input overlay opacity %",80,20,100);color("Interaction","inputColor","Pressed key color","BCA0FF");toggle("Interaction","wallhopHelper","Wallhop Helper",false);range("Interaction","wallhopX","Wallhop display X %",87,0,100);range("Interaction","wallhopY","Wallhop display Y %",42,0,100);range("Interaction","wallhopScale","Wallhop display size %",100,60,150);range("Interaction","wallhopOpacity","Wallhop display opacity %",90,20,100)
 choice("Fonts","font","Typeface","Gotham",S.fonts);choice("Fonts","weight","Weight","Bold",{"Regular","Medium","Bold","Heavy"});def("Fonts","fontAsset","Optional Roblox font family ID","asset","");text("Fonts","sample","Preview text","AETHER · Your interface",96);range("Fonts","fontSize","HUD type scale %",100,70,145);toggle("Fonts","fontGradient","Gradient lettering",true);range("Fonts","fontOutline","Text outline %",24,0,100);range("Fonts","fontGlow","Letter glow %",35,0,100);color("Fonts","fontA","Letter color","F1E6FF");color("Fonts","fontB","Letter gradient","CCA4FF")
 S.example='hud.widget("status", "Ready", 8, 38)\nfunction onHealthChanged(hp, maxHP)\n  hud.widget("status", hud.join("HP: ", hp), 8, 38)\n  if hp > 0 and hp <= maxHP * 0.3 then\n    hud.animate("status", "pulse")\n  else\n    hud.animate("status", "none")\n  end\nend'
@@ -9485,6 +9485,7 @@ function V:restoreCursor()
  if self.icon~=nil then Input.MouseIconEnabled=self.icon;self.icon=nil end
 end
 function V:destroy()
+ self:releaseThrough()
  self:releaseCamera()
  self:restoreCursor()
  if self.previewImage then self.previewImage:Destroy();self.previewImage=nil end
@@ -9568,7 +9569,7 @@ function V:cursorStep(s)
   self.motionTrail:step(hit,s,os.clock())
  else self.motionTrail:hide() end
 end
-function V:step(s,hum,menu,dt,t,aimStep)
+function V:normalStep(s,hum,menu,dt,t,aimStep)
  self.menuOpen=menu
  local camera=workspace.CurrentCamera
  local hrp=hum and hum.Parent and hum.Parent:FindFirstChild("HumanoidRootPart")
@@ -9632,6 +9633,188 @@ function V:step(s,hum,menu,dt,t,aimStep)
  -- Rasterization and gradient work is independent of pointer position.
  if self.previewHost and not self.pointer.Visible then self.glyph:step(s,os.clock()) end
  self.settings=s
+end
+-- Independent opt-in third-person controller. Never run alongside normalStep.
+function V:releaseThrough()
+ local q=self.through
+ if not q then return end
+ self.through=nil
+ if q.wheel then q.wheel:Disconnect() end
+ for part,e in pairs(q.faded) do
+  if part.Parent and math.abs(part.LocalTransparencyModifier-e.last)<.001 then
+   part.LocalTransparencyModifier=e.base
+  end
+ end
+ local owned=q.drag or self.mouse~=nil
+ self:releaseLock(false)
+ if owned and Input.MouseBehavior==Enum.MouseBehavior.LockCurrentPosition then
+  Input.MouseBehavior=Enum.MouseBehavior.Default
+ end
+ if q.camera.Parent and q.camera.CameraType==Enum.CameraType.Scriptable then
+  q.camera.FieldOfView=q.fov
+  if q.subject and q.subject.Parent then q.camera.CameraSubject=q.subject end
+  q.camera.CameraType=q.kind
+ end
+ self.lockOwner="None"
+end
+local function throughCharacterPart(part)
+ local p=part.Parent
+ while p and p~=workspace do
+  if p:IsA("Model") and p:FindFirstChildOfClass("Humanoid") then return true end
+  p=p.Parent
+ end
+ return false
+end
+function V:throughFade(q,s,dt,focus)
+ local t=os.clock()
+ local strength=math.clamp((s.cameraThroughFade or 80)/100,0,.95)
+ if t>=q.scanAt then
+  q.scanAt=t+.05
+  for _,e in pairs(q.faded) do e.target=0 end
+  local count=0
+  local function mark(part,amount)
+   if count>=48 or not part:IsA("BasePart") or part:IsA("Terrain") or not part.CanCollide or part.Transparency>=.98 or throughCharacterPart(part) then return end
+   local e=q.faded[part]
+   if not e then
+    local v=part.LocalTransparencyModifier
+    e={base=v,last=v,alpha=0,target=0}
+    q.faded[part]=e
+   end
+   if e.target==0 then count+=1 end
+   e.target=math.max(e.target,amount)
+  end
+  for _,part in ipairs(q.camera:GetPartsObscuringTarget({focus},{q.hum.Parent})) do mark(part,strength) end
+  local pos=q.camera.CFrame.Position
+  q.near.FilterDescendantsInstances={q.hum.Parent}
+  for _,part in ipairs(workspace:GetPartBoundsInRadius(pos,2.5,q.near)) do
+   local p=part.CFrame:PointToObjectSpace(pos)
+   local h=part.Size*.5
+   local nearest=Vector3.new(math.clamp(p.X,-h.X,h.X),math.clamp(p.Y,-h.Y,h.Y),math.clamp(p.Z,-h.Z,h.Z))
+   local x=math.clamp(1-(p-nearest).Magnitude/2.5,0,1)
+   if x>0 then mark(part,strength*x*x*(3-2*x)) end
+  end
+ end
+ local k=if s.reduce then 1 else 1-math.exp(-dt*18)
+ for part,e in pairs(q.faded) do
+  if not part.Parent then q.faded[part]=nil;continue end
+  local v=part.LocalTransparencyModifier
+  if math.abs(v-e.last)>.001 then e.base=v end
+  e.alpha+=(e.target-e.alpha)*k
+  if e.target==0 and e.alpha<.005 then
+   part.LocalTransparencyModifier=e.base
+   q.faded[part]=nil
+  else
+   e.last=math.max(e.base,e.alpha)
+   part.LocalTransparencyModifier=e.last
+  end
+ end
+end
+function V:throughStep(s,hum,menu,dt)
+ local camera=workspace.CurrentCamera
+ local root=hum and hum.Parent and hum.Parent:FindFirstChild("HumanoidRootPart")
+ if not camera or not root or hum.Health<=0 or hum.Sit or not Input.MouseEnabled
+  or Input:GetLastInputType()==Enum.UserInputType.Touch
+  or self.player.CameraMode==Enum.CameraMode.LockFirstPerson then return false end
+ self.menuOpen=menu
+ local blocked=menu or Gui.MenuIsOpen or Input:GetFocusedTextBox()~=nil
+ local q=self.through
+ if q and (q.camera~=camera or q.hum~=hum) then self:releaseThrough();return false end
+ if q and (camera.CameraType~=Enum.CameraType.Scriptable or camera.CameraSubject~=hum) then
+  self.throughFailed=true;return false
+ end
+ if not q then
+  if camera.CameraType~=Enum.CameraType.Custom or camera.CameraSubject~=hum or blocked or draggingCamera()
+   or self:nativeLockAvailable() then return false end
+  local focus=camera.Focus.Position
+  local offset=focus-root.Position
+  local distance=(camera.CFrame.Position-focus).Magnitude
+  local minZoom=math.max(2,self.player.CameraMinZoomDistance)
+  local maxZoom=math.min(128,self.player.CameraMaxZoomDistance)
+  if maxZoom<minZoom or offset.Magnitude>8 or distance<2 or distance>128 then return false end
+  local look=camera.CFrame.LookVector
+  self:releaseCamera()
+  if camera.CameraType~=Enum.CameraType.Custom or camera.CameraSubject~=hum then return false end
+  local near=OverlapParams.new()
+  near.FilterType=Enum.RaycastFilterType.Exclude
+  near.MaxParts=32
+  near.RespectCanCollide=true
+  q={camera=camera,hum=hum,kind=camera.CameraType,subject=camera.CameraSubject,fov=camera.FieldOfView,
+   yaw=math.atan2(-look.X,-look.Z),pitch=math.asin(math.clamp(look.Y,-1,1)),
+   distance=math.clamp(distance,minZoom,maxZoom),offset=offset,
+   baseHeight=math.clamp(offset.Y-(if s.camera then s.cameraHeight/10 else 0),0,5),
+   faded={},scanAt=0,drag=false,scroll=0,near=near}
+  self.through=q
+  q.wheel=Input.InputChanged:Connect(function(input,processed)
+   if self.through==q and not processed and not self.menuOpen and not Gui.MenuIsOpen
+    and not Input:GetFocusedTextBox() and input.UserInputType==Enum.UserInputType.MouseWheel then
+    q.scroll=math.clamp(q.scroll+input.Position.Z,-12,12)
+   end
+  end)
+  camera.CameraType=Enum.CameraType.Scriptable
+ end
+ if self:nativeLockAvailable() then self.throughFailed=true;return false end
+ local minZoom=math.max(2,self.player.CameraMinZoomDistance)
+ local maxZoom=math.min(128,self.player.CameraMaxZoomDistance)
+ if maxZoom<minZoom then return false end
+ local lock=s.lock and not blocked
+ local drag=not blocked and draggingCamera()
+ local hadCapture=self.mouse~=nil or q.drag
+ local delta=if hadCapture and (lock or drag) then Input:GetMouseDelta() else Vector2.zero
+ if lock then
+  if not self.mouse then
+   self.mouse=Enum.MouseBehavior.Default
+   self.lockHum=hum
+   self.auto=hum.AutoRotate
+   self.releaseFrames=nil;self.releaseWaitForButtons=nil
+  end
+  q.drag=false
+  Input.MouseBehavior=Enum.MouseBehavior.LockCenter
+  hum.AutoRotate=false
+ else
+  self:releaseLock(false)
+  if drag then
+   if Input.MouseBehavior==Enum.MouseBehavior.Default or Input.MouseBehavior==Enum.MouseBehavior.LockCurrentPosition then
+    Input.MouseBehavior=Enum.MouseBehavior.LockCurrentPosition
+    q.drag=true
+   end
+  elseif q.drag then
+   if Input.MouseBehavior==Enum.MouseBehavior.LockCurrentPosition then Input.MouseBehavior=Enum.MouseBehavior.Default end
+   q.drag=false
+  end
+ end
+ self.lockOwner=if lock then "AETHER" else "None"
+ q.yaw=(q.yaw-delta.X*.003)%(math.pi*2)
+ q.pitch=math.clamp(q.pitch-delta.Y*.003,math.rad(-80),math.rad(80))
+ if not blocked then q.distance=math.clamp(q.distance*math.exp(-q.scroll*.16),minZoom,maxZoom) end
+ q.scroll=0
+ local yaw=CFrame.Angles(0,q.yaw,0)
+ local rotation=yaw*CFrame.Angles(q.pitch,0,0)
+ local desired=Vector3.new(0,q.baseHeight+(if s.camera then s.cameraHeight/10 else 0),0)
+ if lock then desired+=yaw.RightVector*((s.shoulder or 0)/10) end
+ local k=if s.reduce then 1 else 1-math.exp(-dt*18)
+ q.offset=q.offset:Lerp(desired,k)
+ local focus=root.Position+q.offset
+ camera.Focus=CFrame.new(focus)
+ camera.CFrame=CFrame.new(focus)*rotation*CFrame.new(0,0,q.distance)
+ if s.camera then camera.FieldOfView+=(s.fov-camera.FieldOfView)*k end
+ if lock then root.CFrame=CFrame.new(root.Position)*yaw end
+ self:throughFade(q,s,dt,focus)
+ if self.previewHost and not self.pointer.Visible then self.glyph:step(s,os.clock()) end
+ self.settings=s
+ return true
+end
+function V:step(s,hum,menu,dt,t,aimStep)
+ if not s.cameraThrough then self.throughFailed=nil end
+ if s.cameraThrough and s.cameraMode=="Follow" and not self.throughFailed then
+  local ok,used=pcall(self.throughStep,self,s,hum,menu,math.clamp(dt,0,.1))
+  if ok and used then return end
+  if not ok then
+   self.throughFailed=true
+   warn("[AETHER Camera Through] falling back to Follow:",used)
+  end
+ end
+ if self.through then self:releaseThrough() end
+ return self:normalStep(s,hum,menu,dt,t,aimStep)
 end
 return V
 end
