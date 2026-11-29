@@ -10253,6 +10253,22 @@ local function module(name)
     return __aether_require(name)
 end
 
+-- Wait for the client player and UI before initializing cosmetic modules.
+local playerDeadline = os.clock() + 15
+while not player and os.clock() < playerDeadline do
+    task.wait(0.1)
+    player = Players.LocalPlayer
+end
+if not player then
+    warn("AETHER startup: LocalPlayer unavailable after 15 seconds")
+    return
+end
+local pg = player:WaitForChild("PlayerGui", 15)
+if not pg then
+    warn("AETHER startup: PlayerGui unavailable after 15 seconds")
+    return
+end
+
 local U = module("Util")
 local S = module("Schema")
 local Hud = module("Hud")
@@ -10267,8 +10283,7 @@ local Pages = module("Pages")
 local Storage = module("Storage")
 local Cues = module("Cues")
 
--- Prevent multiple copies if the script is restarted in Studio.
-local pg = player:WaitForChild("PlayerGui")
+-- Prevent multiple copies if the client script is restarted.
 local prior = pg:FindFirstChild("AETHER_Studio")
 if prior then prior:Destroy() end
 -- Reloads must not leave a previous high-order pointer behind.
