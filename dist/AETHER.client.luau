@@ -2545,7 +2545,7 @@ function UI:buildQuick()
  end
  -- General camera and reticle settings share the same persisted values as Interface.
  q:title("CAMERA","camera")
- for _,k in {"cameraMode","fov","shoulder","cameraHeight","radius","orbitSpeed","follow"} do q:control(k) end
+ for _,k in {"cameraMode","fov","shoulder","cameraHeight","radius","orbitSpeed","follow","cameraNearFade","cameraFadeDistance","cameraFadeAmount"} do q:control(k) end
  q:title("SHIFT LOCK","lock")
  for _,k in {"lockKey","blockShift","lockReticle","cross","crossScale","crossAlpha","reticleSize","reticleStroke","reticleColor","reticleRainbow","reticleMotion","reticleSpeed","reticleNeon","reticleGlow","reticleGlowRadius","reticleGlowPulse"} do q:control(k) end
  -- Existing game-specific sections remain unchanged.
@@ -7246,7 +7246,7 @@ toggle("Neon","neon","Character outline",false);range("Neon","neonFill","Body ti
 toggle("Ambient","ambient","Apply local atmosphere",false);color("Ambient","skyA","High sky","282057");color("Ambient","skyB","Horizon","8C70C2");color("Ambient","skyC","Ground light","EAB6CD");range("Ambient","fog","Fog density %",35,0,90);range("Ambient","bloom","Legacy bloom (inactive)",0,0,100);range("Ambient","time","Time (tenths of an hour)",166,0,239);range("Ambient","light","Brightness %",105,25,180);range("Ambient","saturation","Saturation %",9,-85,85);range("Ambient","blur","Depth blur",0,0,16);range("Ambient","fade","Atmosphere fade (ms)",700,0,3500);range("Ambient","worldContrast","Contrast %",0,-80,80);range("Ambient","worldExposure","Exposure %",0,-100,100);range("Ambient","worldGlare","Atmospheric glare %",0,0,100);range("Ambient","worldRays","Sun rays %",0,0,100);range("Ambient","worldFocus","Depth of field %",0,0,100);range("Ambient","worldFocusDistance","Focus distance (studs)",60,8,250);range("Ambient","worldBloomSize","Bloom radius",26,0,56);toggle("Ambient","starfall","Falling shapes",false);choice("Ambient","starfallShape","Falling shape","Rounded Star",{"Mixed","Rounded Star","Soft Star","Sparkle","Long Sparkle","Six Point Star","Eight Point Star","Circle","Rounded Square","Diamond","Rounded Triangle","Rounded Hexagon","Rounded Pentagon","Heart"});range("Ambient","starfallRotation","Star rotation (degrees/sec)",8,0,25);choice("Ambient","starfallMaterial","Star material","Neon",{"Neon","Glass","SmoothPlastic","Metal"});range("Ambient","starfallCount","Star count",8,1,16);range("Ambient","starfallSpeed","Fall speed (studs/sec)",35,10,90);range("Ambient","starfallSize","Star size (tenths of stud)",18,5,40);range("Ambient","starfallOpacity","Star opacity %",85,10,100);range("Ambient","starfallGlow","Star neon glow %",80,0,100);toggle("Ambient","starfallTail","Star streaks",true);toggle("Ambient","starfallRainbow","Rainbow stars",false);color("Ambient","starfallA","Star color start","E5D1FF");color("Ambient","starfallB","Star color end","83CFFF")
 toggle("Indicators","indicators","Directional indicators",true);choice("Indicators","shape","Indicator shape","Soft Triangle",S.shapes);range("Indicators","size","Size (px)",31,14,72);range("Indicators","corners","Corner softness %",30,0,100);range("Indicators","edge","Distance from edges %",11,4,30);range("Indicators","turn","Rotation smoothing (ms)",180,0,800);range("Indicators","ink","Neon intensity %",60,0,100);range("Indicators","spread","Neon spread (px)",6,0,18);range("Indicators","arrowAlpha","Opacity %",95,10,100);range("Indicators","arrowSpeed","Animation speed %",100,40,220);color("Indicators","arrowA","Gradient start","BFA2FF");color("Indicators","arrowB","Gradient end","FF9ECE");toggle("Indicators","arrowRainbow","Rainbow gradient",false);toggle("Indicators","pulse","Pulsation",true);choice("Indicators","labels","Arrow labels","Both",{"Off","Name","Distance","Both"});toggle("Indicators","nearby","Nearby nameplates",false);range("Indicators","reach","Tracking range (studs)",800,50,2500)
 toggle("Cursor","cursor","Custom game pointer",false);choice("Cursor","cursorShape","Pointer shape","Rounded Triangle",{"Rounded Triangle","Soft Arrow","Diamond","Orbit","Spark","Chevron","Neon Pointer","Arrowhead","Split Arrow","Needle","Crystal","Spear","Star Pointer","Compass","Crosshair","Heart","Image"});range("Cursor","cursorSize","Pointer size",30,12,72);range("Cursor","cursorGlow","Pointer glow %",55,0,100);choice("Cursor","cursorPalette","Desktop AETHER palette","Aurora",{"Aurora","Sunset","Ocean","Rainbow","Mono","Custom"});range("Cursor","hotX","Hotspot X %",19,0,100);range("Cursor","hotY","Hotspot Y %",8,0,100);color("Cursor","cursorA","Gradient start","BA99FF");color("Cursor","cursorB","Gradient end","69D9FA");toggle("Cursor","cursorRainbow","Rainbow pointer",true);range("Cursor","cursorSpeed","Gradient speed %",65,10,200);choice("Cursor","cursorAnimation","Cursor animation","Sway",{"Off","Breathe","Sway","Spin","Pulse"});range("Cursor","cursorMotionSpeed","Animation speed %",100,20,200);toggle("Cursor","cursorTrail","Cursor motion trail",false);choice("Cursor","cursorTrailStyle","Trail style","Triple",{"Triple","Single","Dots"});range("Cursor","cursorTrailLength","Trail lifetime (ms)",220,80,450);range("Cursor","cursorTrailWidth","Trail width (tenths of px)",12,5,35);range("Cursor","cursorTrailSpread","Trail spacing (px)",6,2,16);range("Cursor","cursorTrailGlow","Trail glow %",65,0,100);color("Cursor","cursorTrailA","Trail start","F5E5FF");color("Cursor","cursorTrailB","Trail end","9B6BFF");range("Cursor","cursorOffsetX","Pointer offset X (px)",0,-120,120);range("Cursor","cursorOffsetY","Pointer offset Y (px)",0,-120,120);toggle("Cursor","cursorDebug","Show hotspot marker",false);def("Cursor","image","Roblox image asset ID","asset","")
-toggle("Camera","camera","Enable camera settings",false);choice("Camera","cameraMode","Camera mode","Follow",{"Follow","Orbit"});range("Camera","fov","Field of view",70,40,105);range("Camera","shoulder","Shoulder offset (tenths)",16,-35,35);range("Camera","cameraHeight","Height offset (tenths)",2,-10,35);range("Camera","radius","Orbit radius (studs)",9,4,24);range("Camera","orbitSpeed","Orbit rate (degrees/s)",18,-65,65);range("Camera","follow","Follow smoothing (ms)",140,0,750);toggle("Interaction","lock","Custom camera lock",false);toggle("Interaction","bunnyHop","Bunny Hop (hold Space)",false);toggle("Interaction","airControl","Air Redirection",true);range("Interaction","airControlStrength","Air steering strength %",75,0,100);range("Interaction","airControlSpeed","Air movement speed %",125,100,200);def("Interaction","airTiltAngle","Air tilt angle (degrees)", "angle",40,0,360);toggle("Interaction","peerVisuals","Share and see AETHER cosmetics",false);choice("Interaction","peerQuality","Peer rendering quality","Balanced",{"Low","Balanced","High"});toggle("Interaction","gameInputPassthrough","Legacy input passthrough (unused)",false);toggle("Interaction","blockShift","Block both Shift keys",false);S.lockKeys={};for _,key in Enum.KeyCode:GetEnumItems() do if key~=Enum.KeyCode.Unknown then table.insert(S.lockKeys,key.Name) end end;choice("Interaction","lockKey","Lock keybind","LeftAlt",S.lockKeys);choice("Interaction","lockReticle","Shift-lock reticle","Orbit",{"None","Dot","Ring","Orbit","Cross","Split Cross","Diamond","Triangle","Hexagon","Star","Corners","Compass","Double Ring","Petal","Manji (卍)"});toggle("Interaction","reticleAlways","Always show reticle",false);range("Interaction","reticleSize","Reticle size (px)",28,12,64);range("Interaction","reticleStroke","Reticle thickness (px)",2,1,5);color("Interaction","reticleColor","Reticle color","C8A6FF");toggle("Interaction","reticleRainbow","Rainbow reticle",false);toggle("Interaction","reticleMotion","Reticle animation",true);range("Interaction","reticleSpeed","Reticle animation %",70,0,200);toggle("Interaction","reticleNeon","Neon reticle glow",true);range("Interaction","reticleGlow","Reticle glow intensity %",65,0,100);range("Interaction","reticleGlowRadius","Reticle glow radius (px)",4,1,8);toggle("Interaction","reticleGlowPulse","Pulsating glow",true)
+toggle("Camera","camera","Enable camera settings",false);choice("Camera","cameraMode","Camera mode","Follow",{"Follow","Orbit"});range("Camera","fov","Field of view",70,40,105);range("Camera","shoulder","Shoulder offset (tenths)",16,-35,35);range("Camera","cameraHeight","Height offset (tenths)",2,-10,35);range("Camera","radius","Orbit radius (studs)",9,4,24);range("Camera","orbitSpeed","Orbit rate (degrees/s)",18,-65,65);range("Camera","follow","Follow smoothing (ms)",140,0,750);toggle("Camera","cameraNearFade","Fade nearby camera obstacles",true);range("Camera","cameraFadeDistance","Camera fade distance (studs)",3,1,6);range("Camera","cameraFadeAmount","Maximum camera fade %",80,10,95);toggle("Interaction","lock","Custom camera lock",false);toggle("Interaction","bunnyHop","Bunny Hop (hold Space)",false);toggle("Interaction","airControl","Air Redirection",true);range("Interaction","airControlStrength","Air steering strength %",75,0,100);range("Interaction","airControlSpeed","Air movement speed %",125,100,200);def("Interaction","airTiltAngle","Air tilt angle (degrees)", "angle",40,0,360);toggle("Interaction","peerVisuals","Share and see AETHER cosmetics",false);choice("Interaction","peerQuality","Peer rendering quality","Balanced",{"Low","Balanced","High"});toggle("Interaction","gameInputPassthrough","Legacy input passthrough (unused)",false);toggle("Interaction","blockShift","Block both Shift keys",false);S.lockKeys={};for _,key in Enum.KeyCode:GetEnumItems() do if key~=Enum.KeyCode.Unknown then table.insert(S.lockKeys,key.Name) end end;choice("Interaction","lockKey","Lock keybind","LeftAlt",S.lockKeys);choice("Interaction","lockReticle","Shift-lock reticle","Orbit",{"None","Dot","Ring","Orbit","Cross","Split Cross","Diamond","Triangle","Hexagon","Star","Corners","Compass","Double Ring","Petal","Manji (卍)"});toggle("Interaction","reticleAlways","Always show reticle",false);range("Interaction","reticleSize","Reticle size (px)",28,12,64);range("Interaction","reticleStroke","Reticle thickness (px)",2,1,5);color("Interaction","reticleColor","Reticle color","C8A6FF");toggle("Interaction","reticleRainbow","Rainbow reticle",false);toggle("Interaction","reticleMotion","Reticle animation",true);range("Interaction","reticleSpeed","Reticle animation %",70,0,200);toggle("Interaction","reticleNeon","Neon reticle glow",true);range("Interaction","reticleGlow","Reticle glow intensity %",65,0,100);range("Interaction","reticleGlowRadius","Reticle glow radius (px)",4,1,8);toggle("Interaction","reticleGlowPulse","Pulsating glow",true)
 toggle("Interaction","inputOverlay","Show input overlay",false);toggle("Interaction","inputMouse","Show mouse buttons",true);range("Interaction","inputX","Input overlay X %",91,0,100);range("Interaction","inputY","Input overlay Y %",76,0,100);range("Interaction","inputScale","Input overlay size %",100,60,150);range("Interaction","inputOpacity","Input overlay opacity %",80,20,100);color("Interaction","inputColor","Pressed key color","BCA0FF");toggle("Interaction","wallhopHelper","Wallhop Helper",false);range("Interaction","wallhopX","Wallhop display X %",87,0,100);range("Interaction","wallhopY","Wallhop display Y %",42,0,100);range("Interaction","wallhopScale","Wallhop display size %",100,60,150);range("Interaction","wallhopOpacity","Wallhop display opacity %",90,20,100)
 choice("Fonts","font","Typeface","Gotham",S.fonts);choice("Fonts","weight","Weight","Bold",{"Regular","Medium","Bold","Heavy"});def("Fonts","fontAsset","Optional Roblox font family ID","asset","");text("Fonts","sample","Preview text","AETHER · Your interface",96);range("Fonts","fontSize","HUD type scale %",100,70,145);toggle("Fonts","fontGradient","Gradient lettering",true);range("Fonts","fontOutline","Text outline %",24,0,100);range("Fonts","fontGlow","Letter glow %",35,0,100);color("Fonts","fontA","Letter color","F1E6FF");color("Fonts","fontB","Letter gradient","CCA4FF")
 S.example='hud.widget("status", "Ready", 8, 38)\nfunction onHealthChanged(hp, maxHP)\n  hud.widget("status", hud.join("HP: ", hp), 8, 38)\n  if hp > 0 and hp <= maxHP * 0.3 then\n    hud.animate("status", "pulse")\n  else\n    hud.animate("status", "none")\n  end\nend'
@@ -9484,7 +9484,88 @@ function V:restoreCursor()
  self.motionTrail:hide()
  if self.icon~=nil then Input.MouseIconEnabled=self.icon;self.icon=nil end
 end
+-- Local camera-proximity fade: never changes server transparency or collision.
+local function cameraFadeCharacter(part)
+ local p=part.Parent
+ while p and p~=workspace do
+  if p:IsA("Model") and p:FindFirstChildOfClass("Humanoid") then return true end
+  p=p.Parent
+ end
+ return false
+end
+function V:clearCameraFade()
+ if not self.cameraFadeParts then return end
+ for p,entry in pairs(self.cameraFadeParts) do
+  if p.Parent and math.abs(p.LocalTransparencyModifier-entry.last)<.001 then
+   p.LocalTransparencyModifier=entry.base
+  end
+ end
+ table.clear(self.cameraFadeParts)
+ self.cameraFadeAt=nil
+end
+function V:cameraFadeStep(s,dt,active)
+ local camera=workspace.CurrentCamera
+ local char=self.player.Character
+ local hum=char and char:FindFirstChildOfClass("Humanoid")
+ if not s.cameraNearFade or not active or not camera or not hum or hum.Health<=0 or camera.CameraSubject~=hum then
+  self:clearCameraFade();return
+ end
+ self.cameraFadeParts=self.cameraFadeParts or {}
+ local entries=self.cameraFadeParts
+ local radius=math.clamp(s.cameraFadeDistance or 3,1,6)
+ local strength=math.clamp((s.cameraFadeAmount or 80)/100,0,.95)
+ local now=os.clock()
+ if not self.cameraFadeAt or now>=self.cameraFadeAt then
+  self.cameraFadeAt=now+.05
+  for _,entry in pairs(entries) do entry.target=0 end
+  if not self.cameraFadeParams then
+   local params=OverlapParams.new()
+   params.FilterType=Enum.RaycastFilterType.Exclude
+   params.MaxParts=48
+   params.RespectCanCollide=true
+   self.cameraFadeParams=params
+  end
+  local params=self.cameraFadeParams
+  params.FilterDescendantsInstances={char}
+  local pos=camera.CFrame.Position
+  local look=camera.CFrame.LookVector
+  for _,p in ipairs(workspace:GetPartBoundsInRadius(pos,radius,params)) do
+   if not p.CanCollide or p.Transparency>=.98 or cameraFadeCharacter(p) then continue end
+   local localPos=p.CFrame:PointToObjectSpace(pos)
+   local h=p.Size*.5
+   local closest=Vector3.new(math.clamp(localPos.X,-h.X,h.X),math.clamp(localPos.Y,-h.Y,h.Y),math.clamp(localPos.Z,-h.Z,h.Z))
+   local delta=p.CFrame:PointToWorldSpace(closest)-pos
+   local distance=delta.Magnitude
+   if distance>=radius or (distance>.05 and delta:Dot(look)<-.15) then continue end
+   local q=math.clamp(1-distance/radius,0,1)
+   q=q*q*(3-2*q)
+   local entry=entries[p]
+   if not entry then
+    local base=p.LocalTransparencyModifier
+    entry={base=base,last=base,amount=0,target=0}
+    entries[p]=entry
+   end
+   entry.target=q*strength
+  end
+ end
+ local k=if s.reduce then 1 else 1-math.exp(-math.clamp(dt or 0,0,.1)*16)
+ for p,entry in pairs(entries) do
+  if not p.Parent then entries[p]=nil;continue end
+  local current=p.LocalTransparencyModifier
+  if math.abs(current-entry.last)>.001 then entry.base=current end
+  entry.amount+=(entry.target-entry.amount)*k
+  if entry.target==0 and entry.amount<.005 then
+   p.LocalTransparencyModifier=entry.base
+   entries[p]=nil
+  else
+   local value=entry.base+(1-entry.base)*entry.amount
+   p.LocalTransparencyModifier=value
+   entry.last=value
+  end
+ end
+end
 function V:destroy()
+ self:clearCameraFade()
  self:releaseCamera()
  self:restoreCursor()
  if self.previewImage then self.previewImage:Destroy();self.previewImage=nil end
@@ -14022,8 +14103,13 @@ scope:add(function() RunService:UnbindFromRenderStep(cameraDiagLateBinding) end)
 -- Cursor tracking is isolated from the expensive AETHER/EditableImage frame.
 -- Use a unique binding: cleaning up an older reload cannot unbind the newer one.
 local pointerRenderBinding = "AETHER_Pointer_" .. game:GetService("HttpService"):GenerateGUID(false)
-RunService:BindToRenderStep(pointerRenderBinding, Enum.RenderPriority.Last.Value, function()
+RunService:BindToRenderStep(pointerRenderBinding, Enum.RenderPriority.Last.Value, function(dt)
     if app.stopping or not gui.Parent then return end
+    local fadeOK,fadeError=pcall(view.cameraFadeStep,view,app.s,dt,app.mode=="Game")
+    if not fadeOK then
+        pcall(view.clearCameraFade,view)
+        if app.cameraFadeError~=fadeError then app.cameraFadeError=fadeError;warn("[AETHER CAMERA FADE]",fadeError) end
+    else app.cameraFadeError=nil end
     local ok, err = pcall(view.cursorStep, view, app.s)
     if not ok then
         pcall(view.restoreCursor,view)
