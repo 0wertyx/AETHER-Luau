@@ -12,6 +12,11 @@ local function part(parent,name,size,shape,neon)
   CastShadow=false,Material=if neon==false then Enum.Material.SmoothPlastic else Enum.Material.Neon
  },parent)
 end
+local function wedge(parent,name)
+ return U.new("WedgePart",{Name=name,Size=Vector3.one,Anchored=true,
+  CanCollide=false,CanTouch=false,CanQuery=false,CastShadow=false,
+  Material=Enum.Material.SmoothPlastic},parent)
+end
 local function is(style,...)
  for _,v in {...} do if style==v then return true end end
  return false
@@ -27,9 +32,11 @@ local function segment(p,a,b,thick)
  local d=b-a
  if d.Magnitude<.001 then p.Transparency=1;return end
  if p.Transparency~=0 then p.Transparency=0 end
- local size=Vector3.new(thick,thick,d.Magnitude)
+ local round=p:IsA("Part") and p.Shape==Enum.PartType.Cylinder
+ local size=if round then Vector3.new(d.Magnitude+thick*.32,thick,thick) else Vector3.new(thick,thick,d.Magnitude)
  if p.Size~=size then p.Size=size end
- p.CFrame=CFrame.lookAt((a+b)*.5,b)
+ local cf=CFrame.lookAt((a+b)*.5,b)
+ p.CFrame=if round then cf*CFrame.Angles(0,math.pi/2,0) else cf
 end
 -- Each path is traced from one half of the supplied drawing in image coordinates.
 -- Mirror the path around the centre seam, retaining gaps and internal facet lines.
@@ -160,7 +167,7 @@ function A:bind(char,body,head,s)
  self.key=key;self.char=char;self.scope=U.scope()
  self.root=self.scope:add(U.new("Folder",{Name="AetherAvatarFX"},self.parent))
  self.paintAt=-1
- if s.wings and sketchWings[s.wingStyle] then
+ if s.wings and sketchWings[s.wingStyle] and not is(s.wingStyle,"Seraphim","Crystal Wing","Burnt Fallen","Knife Wing") then
   local def=sketchWings[s.wingStyle]
   for _,side in {-1,1} do
    for index,path in def.paths do
@@ -192,19 +199,20 @@ function A:bind(char,body,head,s)
   end
  elseif s.wings then
   local primary,secondary=config(wdetail)
+  local coverts=if wdetail=="Ultra" then 6 elseif wdetail=="Balanced" then 3 else 4
   for _,side in {-1,1} do
-   for layer,count in {primary,secondary} do
+   for layer,count in {primary,secondary,coverts} do
     for index=1,count do
-     local sharp=is(s.wingStyle,"Blade","Crystal","Storm","Frost")
+     local sharp=is(s.wingStyle,"Astral","Blade","Crystal","Storm","Frost","Knife Wing","Crystal Wing")
      local core=self:add(part(self.root,"FeatherBody",Vector3.one,if sharp then Enum.PartType.Block else Enum.PartType.Ball,false))
-     local vein=self:add(part(self.root,"FeatherVein",Vector3.one,Enum.PartType.Block,true))
-     local tip=nil
-     if index%3==1 then tip=self:add(part(self.root,"FeatherGlimmer",Vector3.one,Enum.PartType.Ball,true)) end
-     table.insert(self.feathers,{core=core,vein=vein,tip=tip,index=index,count=count,side=side,layer=layer})
+     if sharp then core.Material=Enum.Material.Metal end
+     local vein=self:add(part(self.root,"FeatherVein",Vector3.one,Enum.PartType.Cylinder,true))
+     local tip=self:add(if sharp then wedge(self.root,"FeatherFacet") else part(self.root,"FeatherTip",Vector3.one,Enum.PartType.Ball,false))
+     if sharp then tip.Material=Enum.Material.Metal end
+     table.insert(self.feathers,{core=core,vein=vein,tip=tip,index=index,count=count,side=side,layer=layer,sharp=sharp})
     end
    end
-   -- Tiny ornamentation along the base makes the feathers read as attached wings.
-   for i=1,5 do
+   for i=1,3 do
     local p=self:add(part(self.root,"WingFiligree",Vector3.one,Enum.PartType.Ball,true))
     table.insert(self.trims,{p=p,side=side,index=i})
    end
@@ -215,7 +223,7 @@ function A:bind(char,body,head,s)
   if s.haloStyle=="Infinity" then sides=if hdetail=="Balanced" then 24 elseif hdetail=="Ultra" then 48 else 40 end
   for ring=1,(if s.haloStyle=="Double Diamond" then 2 else 1) do
    local edges={}
-   for i=1,sides do edges[i]=self:add(part(self.root,"GeometricHaloEdge",Vector3.one,Enum.PartType.Block,true)) end
+   for i=1,sides do edges[i]=self:add(part(self.root,"GeometricHaloEdge",Vector3.one,Enum.PartType.Cylinder,true)) end
    table.insert(self.geoHalos,{ring=ring,edges=edges,sides=sides})
   end
   for i=1,math.min(sides,8) do
@@ -224,17 +232,18 @@ function A:bind(char,body,head,s)
   end
  elseif s.halo then
   local _,_,outer,inner=config(hdetail)
-  local second=is(s.haloStyle,"Binary","Double Ring","Solar","Lunar","Orbitals","Prism","Eclipse","Lotus")
-  for ring,count in {outer,if second then inner else 0} do
+  local second=is(s.haloStyle,"Binary","Double Ring","Solar","Lunar","Orbitals","Prism","Eclipse","Lotus","Void","Celestial","Stellaris","Cosmic")
+  local third=is(s.haloStyle,"Stellaris","Cosmic")
+  for ring,count in {outer,if second then inner else 0,if third then inner else 0} do
    for index=1,count do
-    local p=self:add(part(self.root,"HaloSegment",Vector3.one,Enum.PartType.Block,true))
+    local p=self:add(part(self.root,"HaloSegment",Vector3.one,Enum.PartType.Cylinder,true))
     table.insert(self.beads,{p=p,ring=ring,index=index,count=count})
    end
   end
   local ornaments=if hdetail=="Ultra" then 16 elseif hdetail=="Balanced" then 8 else 12
   for i=1,ornaments do
    local style=s.haloStyle
-   local p=self:add(part(self.root,"HaloGem",Vector3.one,if is(style,"Starfall","Lotus","Comet") then Enum.PartType.Ball else Enum.PartType.Block,true))
+   local p=self:add(part(self.root,"HaloGem",Vector3.one,if is(style,"Starfall","Lotus","Comet","Celestial","Cosmic") then Enum.PartType.Ball else Enum.PartType.Block,true))
    table.insert(self.ornaments,{p=p,index=i,count=ornaments})
   end
  end
@@ -248,7 +257,7 @@ function A:bind(char,body,head,s)
      layer.horizontal=math.max(layer.horizontal,Vector2.new(p.X,p.Z).Magnitude)
     end
     local edges={}
-    for i=1,#points-1 do edges[i]=self:add(part(self.root,"HaloV2Outline",Vector3.one,Enum.PartType.Block,true)) end
+    for i=1,#points-1 do edges[i]=self:add(part(self.root,"HaloV2Outline",Vector3.one,Enum.PartType.Cylinder,true)) end
     table.insert(layer.paths,{points=points,edges=edges})
    end
    table.insert(self.haloV2,layer)
@@ -274,28 +283,20 @@ function A:bind(char,body,head,s)
 end
 local function wingMetrics(style,v,layer)
  local broad=is(style,"Sylph","Butterfly","Petal")
- local long=is(style,"Phoenix","Storm","Celestial","Royal")
- local dark=is(style,"Raven","Dusk","Eclipse")
- local folded=is(style,"Crystal","Blade","Frost")
- local spread=(.55+2.65*v)*(if broad then .94 else 1)
- local y=if broad then .18+math.sin(v*math.pi)*.84
-  elseif long then .05+v*1.07
-  elseif dark then .12-v*.58
-  elseif folded then .12+v*.52
-  else .2+v*.78
- local length=if broad then 1.18-v*.2
-  elseif long then 2.1-v*.55
-  elseif dark then 1.2+v*.82
-  elseif folded then 1.48-v*.48
-  else 1.72-v*.69
- local width=if broad then .39 elseif folded then .18 else .27
- if layer==2 then
-  spread=spread*.68
-  y-=.38
-  length*=.61
-  width*=.79
- end
- return spread,y,length,width
+ local dark=is(style,"Raven","Dusk","Eclipse","Fallen","Burnt Fallen")
+ local sharp=is(style,"Astral","Blade","Crystal","Storm","Frost","Knife Wing","Crystal Wing")
+ local long=is(style,"Phoenix","Celestial","Royal","Seraphim")
+ local span=.28+2.08*v
+ local y=.18+math.sin(v*math.pi*.72)*.83
+ local length=1.05+v*1.20
+ local width=.34-v*.09
+ if broad then span*=.94;y+=.24;length*=.78;width*=1.4
+ elseif dark then y-=.56*v;length*=1.12;width*=.94
+ elseif sharp then y+=.32*v;length*=1.09;width*=.77
+ elseif long then y+=.30*v;length*=1.17 end
+ if layer==2 then span*=.72;y+=.20;length*=.70;width*=.86
+ elseif layer==3 then span*=.48;y+=.36;length*=.47;width*=.80 end
+ return span,y,length,width
 end
 function A:step(char,s,t)
  local body=char and (char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso") or char:FindFirstChild("HumanoidRootPart"))
@@ -333,25 +334,27 @@ function A:step(char,s,t)
   local v=(f.index-1)/math.max(f.count-1,1)
   local span,y,length,width=wingMetrics(s.wingStyle,v,f.layer)
   local side=f.side
-  local rhythm=beat+gait*(.12+.16*v)
   local sweep=math.rad(s.wingSweep)
-  local fold=side*(sweep*.25-wingWalk*.12)
-  local drift=math.sin(time*1.6+f.index*.51+f.layer)*.055*(if s.reduce then 0 else 1)
-  local orientation=mount*CFrame.Angles(0,side*(rhythm-sweep)+fold,0)
-    *CFrame.new(side*(.32+span)*scale,(y+drift)*scale,(if f.layer==1 then .23 else .34)*scale)
-    *CFrame.Angles(.12+wingWalk*.13,side*.06,-side*(.35+v*.72+gait*.11))
+  local motion=if s.reduce then 0 else (s.sketchMotion or 70)/100
+  local rhythm=(beat+gait*(.08+.13*v))*motion
+  local drift=math.sin(time*1.6+v*2.2+f.layer*.5)*.04*motion
+  local basis=mount*CFrame.Angles(0,side*(rhythm-sweep*.53),side*rhythm*.10)
+    *CFrame.new(side*(.22+span)*scale,(y+drift)*scale,(.14+f.layer*.12+v*.18)*scale)
+    *CFrame.Angles(.13+v*.19,side*.13,-side*(.55+v*.75+gait*.05))
   local len=length*scale
-  local thick=(if f.layer==1 then .16 else .12)*scale
-  local size=Vector3.new(width*scale,len,thick)
-  f.core.Size=size
-  submit(f.core,orientation*CFrame.new(0,len*.24,0))
-  local veinLength=len*.85
-  f.vein.Size=Vector3.new(math.max(.025,len*.035),veinLength,math.max(.035,thick*.35))
-  submit(f.vein,orientation*CFrame.new(0,len*.24,thick*.43))
-  if f.tip then
-   f.tip.Size=Vector3.new(width*.32*scale,width*.32*scale,.09*scale)
-   submit(f.tip,orientation*CFrame.new(0,len*.73,thick*.18))
+  local wide=width*scale
+  local thick=(if f.sharp then .13 else .10)*scale
+  f.core.Size=Vector3.new(wide,len*.78,thick)
+  submit(f.core,basis*CFrame.new(0,len*.17,0))
+  if f.sharp then
+   f.tip.Size=Vector3.new(wide*.98,thick,len*.54)
+   submit(f.tip,basis*CFrame.new(0,len*.67,0)*CFrame.Angles(-math.pi/2,0,0))
+  else
+   f.tip.Size=Vector3.new(wide*.62,len*.55,thick*.79)
+   submit(f.tip,basis*CFrame.new(0,len*.54,-.015*scale))
   end
+  f.vein.Size=Vector3.new(len*.64,math.max(.017,wide*.11),math.max(.017,wide*.11))
+  submit(f.vein,basis*CFrame.new(0,len*.21,-thick*.50)*CFrame.Angles(0,0,math.pi/2))
  end
  for _,f in self.geoWings do
   local v=(f.tier-1)/math.max(1,f.count-1)
@@ -502,24 +505,26 @@ function A:step(char,s,t)
   local style=s.haloStyle
   local ring=b.ring
   local t0=(b.index-1)/b.count*math.pi*2
-  local spin=time*s.haloSpin*.012*(if ring==2 then -1 else 1)
+  local spin=time*s.haloSpin*.012*(if ring%2==0 then -.72 else 1)
   local a=t0+spin
-  local r=hRadius*(if ring==1 then 1 elseif style=="Orbitals" then 1.18 else .72)
-  local tilt=if style=="Orbitals" then (if ring==2 then .97 else -.19)
+  local r=hRadius*(if ring==1 then 1 elseif ring==3 then 1.18 elseif style=="Orbitals" or style=="Stellaris" then 1.10 else .74)
+  local tilt=if style=="Stellaris" then (if ring==1 then .12 elseif ring==2 then .83 else -.83)
+   elseif style=="Cosmic" then (ring-2)*.40
+   elseif style=="Celestial" then (if ring==2 then -.32 else .12)
+   elseif style=="Orbitals" then (if ring==2 then .97 else -.19)
    elseif style=="Lunar" then -.44
    elseif style=="Solar" then .12
    elseif style=="Eclipse" then (if ring==2 then -.62 else .45)
    elseif style=="Prism" then (if ring==2 then .65 else -.35)
    else (if ring==2 then -.17 else .07)
-  local rise=if style=="Spiral" then t0/math.pi*.23
-   elseif style=="Comet" then math.sin(t0*2)*.15
-   else 0
-  local ringBasis=head.CFrame*CFrame.new(0,haloY,0)
+  local function point(angle)
+   local rise=if style=="Spiral" then angle/math.pi*.23 elseif style=="Comet" then math.sin(angle*2)*.15 else 0
+   return Vector3.new(math.sin(angle+spin)*r,rise,math.cos(angle+spin)*r)
+  end
+  local basis=head.CFrame*CFrame.new(0,haloY+(ring-1)*.045,0)
    *CFrame.Angles(tilt+haloWalk*math.sin(self.phase)*.11,0,0)
-   *CFrame.Angles(0,a,0)*CFrame.new(0,rise,r)
-  local crown=is(style,"Crown","Thorns","Starfall") and b.index%4==0 and ring==1
-  b.p.Size=Vector3.new(2*r*math.sin(math.pi/b.count)*1.025,if crown then .22 else .077,if ring==2 then .055 else .10)
-  submit(b.p,ringBasis)
+  local thickness=if style=="Void" and ring==1 then .14 elseif ring==1 then .093 else .052
+  segment(b.p,basis:PointToWorldSpace(point(t0)),basis:PointToWorldSpace(point(t0+math.pi*2/b.count)),thickness)
  end
  for _,o in self.ornaments do
   local style=s.haloStyle
@@ -529,12 +534,12 @@ function A:step(char,s,t)
   local height=if style=="Crown" then .35
    elseif style=="Thorns" then .24
    elseif style=="Lotus" then .14
-   elseif style=="Solar" then math.sin(n*1.57)*.15
+   elseif style=="Solar" or style=="Celestial" then math.sin(n*1.57)*.15
    else .06
   local size
   if is(style,"Crown","Thorns","Solar") then
    size=Vector3.new(.12,if style=="Crown" then .43 else .30,.12)
-  elseif is(style,"Lotus","Starfall","Comet") then
+  elseif is(style,"Lotus","Starfall","Comet","Celestial","Cosmic") then
    size=Vector3.new(.17,.25,.1)
   else size=Vector3.new(.15,.16,.15) end
   o.p.Size=size
@@ -551,9 +556,10 @@ function A:step(char,s,t)
    local v=(f.index-1)/math.max(f.count-1,1)
    local color=if s.wingRainbow then Color3.fromHSV((time*.1+v*.25+f.layer*.1)%1,.56,1)
     else wingColor:Lerp(accent,math.clamp(v*.32+(.11*(f.layer-1)),0,.6))
-   f.core.Color=color
-   f.vein.Color=color:Lerp(Color3.new(1,1,1),.55)
-   if f.tip then f.tip.Color=accent:Lerp(color,.4) end
+   if is(s.wingStyle,"Fallen","Burnt Fallen","Raven","Dusk","Eclipse") then color=color:Lerp(Color3.fromRGB(28,22,44),.66) end
+   f.core.Color=color:Lerp(Color3.new(1,1,1),if f.layer==3 then .22 else .07)
+   f.vein.Color=color:Lerp(accent,.56)
+   f.tip.Color=color:Lerp(accent,if f.sharp then .42 else .23)
   end
   for _,f in self.trims do f.p.Color=accent:Lerp(wingColor,f.index*.1) end
   local haloColor=U.hex(s.haloColor)
@@ -566,7 +572,7 @@ function A:step(char,s,t)
   end
   for _,b in self.beads do
    b.p.Color=if s.haloRainbow then Color3.fromHSV((time*.1+b.index/b.count+(.23*(b.ring-1)))%1,.58,1)
-    else haloColor:Lerp(accent,if b.ring==2 then .46 else .12)
+    else (if s.haloStyle=="Void" and b.ring==1 then haloColor:Lerp(Color3.fromRGB(24,18,37),.85) else haloColor:Lerp(accent,if b.ring==3 then .72 elseif b.ring==2 then .46 else .12))
   end
   for _,o in self.ornaments do
    o.p.Color=if s.haloRainbow then Color3.fromHSV((time*.1+o.index/o.count)%1,.5,1)

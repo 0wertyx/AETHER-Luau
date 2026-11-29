@@ -36,6 +36,11 @@ local function part(parent,name,size,shape,neon)
   CastShadow=false,Material=if neon==false then Enum.Material.SmoothPlastic else Enum.Material.Neon
  },parent)
 end
+local function wedge(parent,name)
+ return U.new("WedgePart",{Name=name,Size=Vector3.one,Anchored=true,
+  CanCollide=false,CanTouch=false,CanQuery=false,CastShadow=false,
+  Material=Enum.Material.SmoothPlastic},parent)
+end
 local function is(style,...)
  for _,v in {...} do if style==v then return true end end
  return false
@@ -51,9 +56,11 @@ local function segment(p,a,b,thick)
  local d=b-a
  if d.Magnitude<.001 then p.Transparency=1;return end
  if p.Transparency~=0 then p.Transparency=0 end
- local size=Vector3.new(thick,thick,d.Magnitude)
+ local round=p:IsA("Part") and p.Shape==Enum.PartType.Cylinder
+ local size=if round then Vector3.new(d.Magnitude+thick*.32,thick,thick) else Vector3.new(thick,thick,d.Magnitude)
  if p.Size~=size then p.Size=size end
- p.CFrame=CFrame.lookAt((a+b)*.5,b)
+ local cf=CFrame.lookAt((a+b)*.5,b)
+ p.CFrame=if round then cf*CFrame.Angles(0,math.pi/2,0) else cf
 end
 -- Each path is traced from one half of the supplied drawing in image coordinates.
 -- Mirror the path around the centre seam, retaining gaps and internal facet lines.
@@ -184,7 +191,7 @@ function A:bind(char,body,head,s)
  self.key=key;self.char=char;self.scope=U.scope()
  self.root=self.scope:add(U.new("Folder",{Name="AetherAvatarFX"},self.parent))
  self.paintAt=-1
- if s.wings and sketchWings[s.wingStyle] then
+ if s.wings and sketchWings[s.wingStyle] and not is(s.wingStyle,"Seraphim","Crystal Wing","Burnt Fallen","Knife Wing") then
   local def=sketchWings[s.wingStyle]
   for _,side in {-1,1} do
    for index,path in def.paths do
@@ -216,19 +223,20 @@ function A:bind(char,body,head,s)
   end
  elseif s.wings then
   local primary,secondary=config(wdetail)
+  local coverts=if wdetail=="Ultra" then 6 elseif wdetail=="Balanced" then 3 else 4
   for _,side in {-1,1} do
-   for layer,count in {primary,secondary} do
+   for layer,count in {primary,secondary,coverts} do
     for index=1,count do
-     local sharp=is(s.wingStyle,"Blade","Crystal","Storm","Frost")
+     local sharp=is(s.wingStyle,"Astral","Blade","Crystal","Storm","Frost","Knife Wing","Crystal Wing")
      local core=self:add(part(self.root,"FeatherBody",Vector3.one,if sharp then Enum.PartType.Block else Enum.PartType.Ball,false))
-     local vein=self:add(part(self.root,"FeatherVein",Vector3.one,Enum.PartType.Block,true))
-     local tip=nil
-     if index%3==1 then tip=self:add(part(self.root,"FeatherGlimmer",Vector3.one,Enum.PartType.Ball,true)) end
-     table.insert(self.feathers,{core=core,vein=vein,tip=tip,index=index,count=count,side=side,layer=layer})
+     if sharp then core.Material=Enum.Material.Metal end
+     local vein=self:add(part(self.root,"FeatherVein",Vector3.one,Enum.PartType.Cylinder,true))
+     local tip=self:add(if sharp then wedge(self.root,"FeatherFacet") else part(self.root,"FeatherTip",Vector3.one,Enum.PartType.Ball,false))
+     if sharp then tip.Material=Enum.Material.Metal end
+     table.insert(self.feathers,{core=core,vein=vein,tip=tip,index=index,count=count,side=side,layer=layer,sharp=sharp})
     end
    end
-   -- Tiny ornamentation along the base makes the feathers read as attached wings.
-   for i=1,5 do
+   for i=1,3 do
     local p=self:add(part(self.root,"WingFiligree",Vector3.one,Enum.PartType.Ball,true))
     table.insert(self.trims,{p=p,side=side,index=i})
    end
@@ -239,7 +247,7 @@ function A:bind(char,body,head,s)
   if s.haloStyle=="Infinity" then sides=if hdetail=="Balanced" then 24 elseif hdetail=="Ultra" then 48 else 40 end
   for ring=1,(if s.haloStyle=="Double Diamond" then 2 else 1) do
    local edges={}
-   for i=1,sides do edges[i]=self:add(part(self.root,"GeometricHaloEdge",Vector3.one,Enum.PartType.Block,true)) end
+   for i=1,sides do edges[i]=self:add(part(self.root,"GeometricHaloEdge",Vector3.one,Enum.PartType.Cylinder,true)) end
    table.insert(self.geoHalos,{ring=ring,edges=edges,sides=sides})
   end
   for i=1,math.min(sides,8) do
@@ -248,17 +256,18 @@ function A:bind(char,body,head,s)
   end
  elseif s.halo then
   local _,_,outer,inner=config(hdetail)
-  local second=is(s.haloStyle,"Binary","Double Ring","Solar","Lunar","Orbitals","Prism","Eclipse","Lotus")
-  for ring,count in {outer,if second then inner else 0} do
+  local second=is(s.haloStyle,"Binary","Double Ring","Solar","Lunar","Orbitals","Prism","Eclipse","Lotus","Void","Celestial","Stellaris","Cosmic")
+  local third=is(s.haloStyle,"Stellaris","Cosmic")
+  for ring,count in {outer,if second then inner else 0,if third then inner else 0} do
    for index=1,count do
-    local p=self:add(part(self.root,"HaloSegment",Vector3.one,Enum.PartType.Block,true))
+    local p=self:add(part(self.root,"HaloSegment",Vector3.one,Enum.PartType.Cylinder,true))
     table.insert(self.beads,{p=p,ring=ring,index=index,count=count})
    end
   end
   local ornaments=if hdetail=="Ultra" then 16 elseif hdetail=="Balanced" then 8 else 12
   for i=1,ornaments do
    local style=s.haloStyle
-   local p=self:add(part(self.root,"HaloGem",Vector3.one,if is(style,"Starfall","Lotus","Comet") then Enum.PartType.Ball else Enum.PartType.Block,true))
+   local p=self:add(part(self.root,"HaloGem",Vector3.one,if is(style,"Starfall","Lotus","Comet","Celestial","Cosmic") then Enum.PartType.Ball else Enum.PartType.Block,true))
    table.insert(self.ornaments,{p=p,index=i,count=ornaments})
   end
  end
@@ -272,7 +281,7 @@ function A:bind(char,body,head,s)
      layer.horizontal=math.max(layer.horizontal,Vector2.new(p.X,p.Z).Magnitude)
     end
     local edges={}
-    for i=1,#points-1 do edges[i]=self:add(part(self.root,"HaloV2Outline",Vector3.one,Enum.PartType.Block,true)) end
+    for i=1,#points-1 do edges[i]=self:add(part(self.root,"HaloV2Outline",Vector3.one,Enum.PartType.Cylinder,true)) end
     table.insert(layer.paths,{points=points,edges=edges})
    end
    table.insert(self.haloV2,layer)
@@ -298,28 +307,20 @@ function A:bind(char,body,head,s)
 end
 local function wingMetrics(style,v,layer)
  local broad=is(style,"Sylph","Butterfly","Petal")
- local long=is(style,"Phoenix","Storm","Celestial","Royal")
- local dark=is(style,"Raven","Dusk","Eclipse")
- local folded=is(style,"Crystal","Blade","Frost")
- local spread=(.55+2.65*v)*(if broad then .94 else 1)
- local y=if broad then .18+math.sin(v*math.pi)*.84
-  elseif long then .05+v*1.07
-  elseif dark then .12-v*.58
-  elseif folded then .12+v*.52
-  else .2+v*.78
- local length=if broad then 1.18-v*.2
-  elseif long then 2.1-v*.55
-  elseif dark then 1.2+v*.82
-  elseif folded then 1.48-v*.48
-  else 1.72-v*.69
- local width=if broad then .39 elseif folded then .18 else .27
- if layer==2 then
-  spread=spread*.68
-  y-=.38
-  length*=.61
-  width*=.79
- end
- return spread,y,length,width
+ local dark=is(style,"Raven","Dusk","Eclipse","Fallen","Burnt Fallen")
+ local sharp=is(style,"Astral","Blade","Crystal","Storm","Frost","Knife Wing","Crystal Wing")
+ local long=is(style,"Phoenix","Celestial","Royal","Seraphim")
+ local span=.28+2.08*v
+ local y=.18+math.sin(v*math.pi*.72)*.83
+ local length=1.05+v*1.20
+ local width=.34-v*.09
+ if broad then span*=.94;y+=.24;length*=.78;width*=1.4
+ elseif dark then y-=.56*v;length*=1.12;width*=.94
+ elseif sharp then y+=.32*v;length*=1.09;width*=.77
+ elseif long then y+=.30*v;length*=1.17 end
+ if layer==2 then span*=.72;y+=.20;length*=.70;width*=.86
+ elseif layer==3 then span*=.48;y+=.36;length*=.47;width*=.80 end
+ return span,y,length,width
 end
 function A:step(char,s,t)
  local body=char and (char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso") or char:FindFirstChild("HumanoidRootPart"))
@@ -357,25 +358,27 @@ function A:step(char,s,t)
   local v=(f.index-1)/math.max(f.count-1,1)
   local span,y,length,width=wingMetrics(s.wingStyle,v,f.layer)
   local side=f.side
-  local rhythm=beat+gait*(.12+.16*v)
   local sweep=math.rad(s.wingSweep)
-  local fold=side*(sweep*.25-wingWalk*.12)
-  local drift=math.sin(time*1.6+f.index*.51+f.layer)*.055*(if s.reduce then 0 else 1)
-  local orientation=mount*CFrame.Angles(0,side*(rhythm-sweep)+fold,0)
-    *CFrame.new(side*(.32+span)*scale,(y+drift)*scale,(if f.layer==1 then .23 else .34)*scale)
-    *CFrame.Angles(.12+wingWalk*.13,side*.06,-side*(.35+v*.72+gait*.11))
+  local motion=if s.reduce then 0 else (s.sketchMotion or 70)/100
+  local rhythm=(beat+gait*(.08+.13*v))*motion
+  local drift=math.sin(time*1.6+v*2.2+f.layer*.5)*.04*motion
+  local basis=mount*CFrame.Angles(0,side*(rhythm-sweep*.53),side*rhythm*.10)
+    *CFrame.new(side*(.22+span)*scale,(y+drift)*scale,(.14+f.layer*.12+v*.18)*scale)
+    *CFrame.Angles(.13+v*.19,side*.13,-side*(.55+v*.75+gait*.05))
   local len=length*scale
-  local thick=(if f.layer==1 then .16 else .12)*scale
-  local size=Vector3.new(width*scale,len,thick)
-  f.core.Size=size
-  submit(f.core,orientation*CFrame.new(0,len*.24,0))
-  local veinLength=len*.85
-  f.vein.Size=Vector3.new(math.max(.025,len*.035),veinLength,math.max(.035,thick*.35))
-  submit(f.vein,orientation*CFrame.new(0,len*.24,thick*.43))
-  if f.tip then
-   f.tip.Size=Vector3.new(width*.32*scale,width*.32*scale,.09*scale)
-   submit(f.tip,orientation*CFrame.new(0,len*.73,thick*.18))
+  local wide=width*scale
+  local thick=(if f.sharp then .13 else .10)*scale
+  f.core.Size=Vector3.new(wide,len*.78,thick)
+  submit(f.core,basis*CFrame.new(0,len*.17,0))
+  if f.sharp then
+   f.tip.Size=Vector3.new(wide*.98,thick,len*.54)
+   submit(f.tip,basis*CFrame.new(0,len*.67,0)*CFrame.Angles(-math.pi/2,0,0))
+  else
+   f.tip.Size=Vector3.new(wide*.62,len*.55,thick*.79)
+   submit(f.tip,basis*CFrame.new(0,len*.54,-.015*scale))
   end
+  f.vein.Size=Vector3.new(len*.64,math.max(.017,wide*.11),math.max(.017,wide*.11))
+  submit(f.vein,basis*CFrame.new(0,len*.21,-thick*.50)*CFrame.Angles(0,0,math.pi/2))
  end
  for _,f in self.geoWings do
   local v=(f.tier-1)/math.max(1,f.count-1)
@@ -526,24 +529,26 @@ function A:step(char,s,t)
   local style=s.haloStyle
   local ring=b.ring
   local t0=(b.index-1)/b.count*math.pi*2
-  local spin=time*s.haloSpin*.012*(if ring==2 then -1 else 1)
+  local spin=time*s.haloSpin*.012*(if ring%2==0 then -.72 else 1)
   local a=t0+spin
-  local r=hRadius*(if ring==1 then 1 elseif style=="Orbitals" then 1.18 else .72)
-  local tilt=if style=="Orbitals" then (if ring==2 then .97 else -.19)
+  local r=hRadius*(if ring==1 then 1 elseif ring==3 then 1.18 elseif style=="Orbitals" or style=="Stellaris" then 1.10 else .74)
+  local tilt=if style=="Stellaris" then (if ring==1 then .12 elseif ring==2 then .83 else -.83)
+   elseif style=="Cosmic" then (ring-2)*.40
+   elseif style=="Celestial" then (if ring==2 then -.32 else .12)
+   elseif style=="Orbitals" then (if ring==2 then .97 else -.19)
    elseif style=="Lunar" then -.44
    elseif style=="Solar" then .12
    elseif style=="Eclipse" then (if ring==2 then -.62 else .45)
    elseif style=="Prism" then (if ring==2 then .65 else -.35)
    else (if ring==2 then -.17 else .07)
-  local rise=if style=="Spiral" then t0/math.pi*.23
-   elseif style=="Comet" then math.sin(t0*2)*.15
-   else 0
-  local ringBasis=head.CFrame*CFrame.new(0,haloY,0)
+  local function point(angle)
+   local rise=if style=="Spiral" then angle/math.pi*.23 elseif style=="Comet" then math.sin(angle*2)*.15 else 0
+   return Vector3.new(math.sin(angle+spin)*r,rise,math.cos(angle+spin)*r)
+  end
+  local basis=head.CFrame*CFrame.new(0,haloY+(ring-1)*.045,0)
    *CFrame.Angles(tilt+haloWalk*math.sin(self.phase)*.11,0,0)
-   *CFrame.Angles(0,a,0)*CFrame.new(0,rise,r)
-  local crown=is(style,"Crown","Thorns","Starfall") and b.index%4==0 and ring==1
-  b.p.Size=Vector3.new(2*r*math.sin(math.pi/b.count)*1.025,if crown then .22 else .077,if ring==2 then .055 else .10)
-  submit(b.p,ringBasis)
+  local thickness=if style=="Void" and ring==1 then .14 elseif ring==1 then .093 else .052
+  segment(b.p,basis:PointToWorldSpace(point(t0)),basis:PointToWorldSpace(point(t0+math.pi*2/b.count)),thickness)
  end
  for _,o in self.ornaments do
   local style=s.haloStyle
@@ -553,12 +558,12 @@ function A:step(char,s,t)
   local height=if style=="Crown" then .35
    elseif style=="Thorns" then .24
    elseif style=="Lotus" then .14
-   elseif style=="Solar" then math.sin(n*1.57)*.15
+   elseif style=="Solar" or style=="Celestial" then math.sin(n*1.57)*.15
    else .06
   local size
   if is(style,"Crown","Thorns","Solar") then
    size=Vector3.new(.12,if style=="Crown" then .43 else .30,.12)
-  elseif is(style,"Lotus","Starfall","Comet") then
+  elseif is(style,"Lotus","Starfall","Comet","Celestial","Cosmic") then
    size=Vector3.new(.17,.25,.1)
   else size=Vector3.new(.15,.16,.15) end
   o.p.Size=size
@@ -575,9 +580,10 @@ function A:step(char,s,t)
    local v=(f.index-1)/math.max(f.count-1,1)
    local color=if s.wingRainbow then Color3.fromHSV((time*.1+v*.25+f.layer*.1)%1,.56,1)
     else wingColor:Lerp(accent,math.clamp(v*.32+(.11*(f.layer-1)),0,.6))
-   f.core.Color=color
-   f.vein.Color=color:Lerp(Color3.new(1,1,1),.55)
-   if f.tip then f.tip.Color=accent:Lerp(color,.4) end
+   if is(s.wingStyle,"Fallen","Burnt Fallen","Raven","Dusk","Eclipse") then color=color:Lerp(Color3.fromRGB(28,22,44),.66) end
+   f.core.Color=color:Lerp(Color3.new(1,1,1),if f.layer==3 then .22 else .07)
+   f.vein.Color=color:Lerp(accent,.56)
+   f.tip.Color=color:Lerp(accent,if f.sharp then .42 else .23)
   end
   for _,f in self.trims do f.p.Color=accent:Lerp(wingColor,f.index*.1) end
   local haloColor=U.hex(s.haloColor)
@@ -590,7 +596,7 @@ function A:step(char,s,t)
   end
   for _,b in self.beads do
    b.p.Color=if s.haloRainbow then Color3.fromHSV((time*.1+b.index/b.count+(.23*(b.ring-1)))%1,.58,1)
-    else haloColor:Lerp(accent,if b.ring==2 then .46 else .12)
+    else (if s.haloStyle=="Void" and b.ring==1 then haloColor:Lerp(Color3.fromRGB(24,18,37),.85) else haloColor:Lerp(accent,if b.ring==3 then .72 elseif b.ring==2 then .46 else .12))
   end
   for _,o in self.ornaments do
    o.p.Color=if s.haloRainbow then Color3.fromHSV((time*.1+o.index/o.count)%1,.5,1)
@@ -6731,13 +6737,13 @@ function E.render(a,tab,ui)
     end)
    end
    ui:chips({"Restore original values"},function() vb:reset();a:clearSavedMultipliers();ui:sync() end,1)
-   ui:title("BALL HITBOX EXPANDER / BETA")
-   ui:note("Purple box shows the actual oriented bounds of the queryable mesh; the faint sphere is an approximation. Mesh bounds do not guarantee hit acceptance.",72)
-   local radiusField=ui:box("Ball size factor (>=1)",tostring(vb.ballRadius.factor),32,function(raw)
+   ui:title("BALL HITBOX / LOCAL BOUNDS")
+   ui:note("Purple = model bounds; amber = primary part bounds; blue = original contact bounds. Local size experiment; server contact rules are unchanged.",72)
+   local radiusField=ui:box("Local size factor (1-20)",tostring(vb.ballRadius.factor),32,function(raw)
     vb:setBallRadiusFactor(assert(tonumber(raw),"Enter a number"))
    end)
    ui:chips({"Toggle Ball Expander"},function() vb:toggleBallRadius();ui:sync() end,1,function() return if vb.ballRadius.enabled then "Toggle Ball Expander" else "" end)
-   ui:chips({"Show Hitbox"},function() vb:toggleBallRadiusGuide();ui:sync() end,1,function() return if vb.ballRadius.show then "Show Hitbox" else "" end)
+   ui:chips({"Show Bounds"},function() vb:toggleBallRadiusGuide();ui:sync() end,1,function() return if vb.ballRadius.show then "Show Bounds" else "" end)
    local radiusStatus=ui:note("",72)
    local function refreshRadius()
     if not radiusField:IsFocused() then radiusField.Text=tostring(vb.ballRadius.factor) end
@@ -7303,8 +7309,8 @@ for _,row in {{"hp","Health",3,9},{"clock","Clock",3,96},{"profile","Player card
 end
 toggle("Character","walkAnimation","Custom walking animation",false);choice("Character","motionPlayback","Animation playback","Local",{"Local","Replicated"});choice("Character","walkStyle","Walking style","Natural",{"Natural","Heroic","Floating","Bouncy","Glide","Ethereal","Toy","Robot","Ninja","Bubbly","Stylish","Mage","Levitation","Oldschool","Vampire","Astronaut","Zombie","Cartoony",
  "Angel Glide","Bat Swoop","Mermaid Drift","Serpent Slither","Cartwheel Flow","Rubberhose","Dream Sleep","Plushie","Cat Paws","Shy Kawaii","Gymnast","Skip Hop","Reindeer Prance","Fighter","Harpy Glide","Godly Aura","Wavy Expressive","Retro Zombie","Tsundere","Doll Walk","Skater","Little Duck","Floating Head","Dark Aura","Anime Hero","Headless Float"});range("Character","walkIntensity","Walking intensity %",65,0,100);text("Character","motionStudioConfig","Motion Studio configuration","",2048);toggle("Character","aura","Aura particles",false);toggle("Character","trail","Motion trail",false);range("Character","auraRate","Emission / second",12,1,45);range("Character","trailLife","Trail lifetime (ms)",400,80,1300);color("Character","auraColor","Aura color","C4A3FF")
-toggle("Wings","wings","Show wings",false);choice("Wings","wingStyle","Silhouette","Seraph",{"Seraph","Blade","Sylph","Phoenix","Frost","Butterfly","Raven","Celestial","Crystal","Dusk","Petal","Storm","Royal","Eclipse","Prism Wings","Triad Wings","Hex Wings","Star Wings","Orbital Wings","Diamond Wings","Geo Bloom","Kagune","Seraphim","Burnt Fallen","Knife Wing","Crystal Wing"});range("Wings","wingSpan","Span %",100,50,175);range("Wings","wingSweep","Sweep (degrees)",24,-25,65);range("Wings","wingBeat","Flap speed %",90,0,200);color("Wings","wingColor","Feather color","B49BFF");toggle("Wings","wingRainbow","Prismatic feathers",false);choice("Wings","wingDetail","Feather detail","High",{"Balanced","High","Ultra"});toggle("Wings","wingWalk","Walking wing reaction",true);toggle("Wings","sketchColors","Original sketch palette",true);range("Wings","sketchGlow","Wing neon glow %",80,0,100);range("Wings","sketchMotion","Floating motion %",70,0,150);toggle("Wings","redDiamond","Red rotating diamond",false);toggle("Wings","blueDiamond","Blue rotating diamond",false);range("Wings","diamondSpeed","Diamond rotation %",100,0,200);range("Wings","diamondSize","Diamond size %",100,50,175);toggle("Wings","diamondEcho","Diamond rotation echoes",true)
-toggle("Halos","halo","Show halo",false);choice("Halos","haloStyle","Orbit form","Ring",{"Ring","Binary","Crown","Double Ring","Spiral","Starfall","Solar","Lunar","Orbitals","Thorns","Prism","Eclipse","Comet","Lotus","Triangle","Square","Pentagon","Hexagon","Octagon","Star","Double Diamond","Infinity"});range("Halos","haloRadius","Radius %",88,45,175);range("Halos","haloHeight","Height above head %",105,55,220);range("Halos","haloSpin","Orbit speed %",75,0,200);color("Halos","haloColor","Halo color","FFB4D6");toggle("Halos","haloRainbow","Prismatic halo",false);choice("Halos","haloDetail","Halo geometry detail","High",{"Balanced","High","Ultra"});toggle("Halos","haloWalk","Walking halo reaction",true);range("Halos","haloGlow","Legacy halo glow %",75,0,100)
+toggle("Wings","wings","Show wings",false);choice("Wings","wingStyle","Silhouette","Seraph",{"Seraph","Blade","Sylph","Phoenix","Frost","Butterfly","Raven","Celestial","Crystal","Dusk","Petal","Storm","Royal","Eclipse","Prism Wings","Triad Wings","Hex Wings","Star Wings","Orbital Wings","Diamond Wings","Geo Bloom","Kagune","Seraphim","Burnt Fallen","Knife Wing","Crystal Wing","Astral","Fallen"});range("Wings","wingSpan","Span %",100,50,175);range("Wings","wingSweep","Sweep (degrees)",24,-25,65);range("Wings","wingBeat","Flap speed %",90,0,200);color("Wings","wingColor","Feather color","B49BFF");toggle("Wings","wingRainbow","Prismatic feathers",false);choice("Wings","wingDetail","Feather detail","High",{"Balanced","High","Ultra"});toggle("Wings","wingWalk","Walking wing reaction",true);toggle("Wings","sketchColors","Original sketch palette",true);range("Wings","sketchGlow","Wing neon glow %",80,0,100);range("Wings","sketchMotion","Floating motion %",70,0,150);toggle("Wings","redDiamond","Red rotating diamond",false);toggle("Wings","blueDiamond","Blue rotating diamond",false);range("Wings","diamondSpeed","Diamond rotation %",100,0,200);range("Wings","diamondSize","Diamond size %",100,50,175);toggle("Wings","diamondEcho","Diamond rotation echoes",true)
+toggle("Halos","halo","Show halo",false);choice("Halos","haloStyle","Orbit form","Ring",{"Ring","Binary","Crown","Double Ring","Spiral","Starfall","Solar","Lunar","Orbitals","Thorns","Prism","Eclipse","Comet","Lotus","Triangle","Square","Pentagon","Hexagon","Octagon","Star","Double Diamond","Infinity","Void","Celestial","Stellaris","Cosmic"});range("Halos","haloRadius","Radius %",88,45,175);range("Halos","haloHeight","Height above head %",105,55,220);range("Halos","haloSpin","Orbit speed %",75,0,200);color("Halos","haloColor","Halo color","FFB4D6");toggle("Halos","haloRainbow","Prismatic halo",false);choice("Halos","haloDetail","Halo geometry detail","High",{"Balanced","High","Ultra"});toggle("Halos","haloWalk","Walking halo reaction",true);range("Halos","haloGlow","Halo glow %",75,0,100)
 S.haloV2Styles={"Prism Shards","Classic Ring","Twin Ring","Orbit Rings","Cluster Halo","Fallen Fragments","Aether Crown"}
 S.haloV2Fields={"Enabled","Color","Secondary","Radius","Height","Spin","Opacity","Glow","Thickness","Count","Tilt"}
 for index,style in S.haloV2Styles do
@@ -12083,217 +12089,247 @@ do
 end
 
 
--- Local ball mesh radius experiment. Visual copy and guide never participate in queries.
+-- Local ball bounds experiment. Track only identified ball parts; server contact rules remain unchanged.
 do
     local vb=app.volleyball
     local rs=game:GetService("ReplicatedStorage")
     local tags=game:GetService("CollectionService")
     local exp={factor=2,enabled=false,show=true,status="Off",reconnects=0}
     vb.ballRadius=exp
-    local entry,folder
-    local searchAt=0
+    local selected,folder,anchor,actual,preview,queryBox
+    local entries={}
     local controller,controllerRetry=nil,0
-    local lastActive=nil
-    local lastFailure,lastFailureAt=nil,0
-    local phase="idle"
-    local function reportFailure(stage,err)
-        local message=stage..": "..tostring(err)
-        local now=os.clock()
-        if message~=lastFailure or now-lastFailureAt>=5 then
-            lastFailure=message;lastFailureAt=now
-            app:log("Ball bounds",message)
-            warn("[AETHER Ball bounds] "..message)
-        end
-        return message
-    end
-    local function clear()
-        local e=entry;entry=nil
-        if e and e.part.Parent then
+    local searchAt,nextAt,diagnosticAt=0,0,0
+    local lastActive,lastPrimary,lastParts,lastSize,lastFailure=nil,nil,nil,nil,nil
+    local function release(part,e)
+        if part.Parent then
             pcall(function()
-                if e.part.Size==e.applied then e.part.Size=e.base end
-                if e.part.LocalTransparencyModifier==1 then e.part.LocalTransparencyModifier=e.ltm end
+                if part.Size==e.applied then part.Size=e.base end
+                if e.copy and part.LocalTransparencyModifier==1 then part.LocalTransparencyModifier=e.ltm end
             end)
         end
-        if folder then folder:Destroy();folder=nil end
+        if e.copy then e.copy:Destroy() end
+        entries[part]=nil
+    end
+    local function clear()
+        for part,e in pairs(table.clone(entries)) do release(part,e) end
+        if folder then folder:Destroy() end
+        selected,folder,anchor,actual,preview,queryBox=nil,nil,nil,nil,nil,nil
+        lastPrimary,lastParts,lastSize=nil,nil,nil
     end
     local function reset(reason)
-        clear();searchAt=0;lastActive=nil;exp.enabled=false;exp.status=reason or "Off";lastFailure=nil
+        clear();searchAt=0;lastActive=nil;exp.enabled=false;exp.status=reason or "Off"
     end
-    local function resolvePart(model)
-        if not model or not model:IsA("Model") or not model.Name:match("^CLIENT_BALL_") or not model:IsDescendantOf(workspace) then return nil end
-        local p=model.PrimaryPart
-        if p and p:IsA("MeshPart") and p.CanQuery then return p end
-        local found
-        for _,child in model:GetChildren() do
-            if child:IsA("MeshPart") and child.CanQuery then
-                if found then return nil end
-                found=child
-            end
-        end
-        return found
-    end
-    local function resolveController()
+    local function resolveController(now)
         if controller and type(controller.ActiveBalls)=="table" then return controller end
-        local now=os.clock()
         if now<controllerRetry then return nil end
         controllerRetry=now+2
         local ok,c=pcall(function() return require(rs.Packages.Knit).GetController("BallController") end)
-        if ok and type(c)=="table" and type(c.ActiveBalls)=="table" then controller=c;return c end
-        return nil
+        if ok and type(c)=="table" and type(c.ActiveBalls)=="table" then controller=c end
+        return controller
     end
-    local function findPart()
-        local seen,models={},{}
-        local function add(obj)
-            if typeof(obj)~="Instance" then return end
-            if obj:IsA("BasePart") then obj=obj:FindFirstAncestorWhichIsA("Model") end
-            if obj and not seen[obj] then
-                seen[obj]=true
-                if resolvePart(obj) then table.insert(models,obj) end
+    local function findBall(now,active)
+        local candidates,seen={},{}
+        local function add(obj,id,source)
+            if typeof(obj)~="Instance" or not obj:IsDescendantOf(workspace) then return end
+            if not (obj:IsA("BasePart") or obj:IsA("Model")) then return end
+            if obj:IsA("BasePart") then
+                local model=obj:FindFirstAncestorWhichIsA("Model")
+                if model and model.Name:match("^CLIENT_BALL_") then obj=model end
             end
+            if obj:IsA("Model") and not obj:FindFirstChildWhichIsA("BasePart",true) then return end
+            local key=obj:GetAttribute("ServerId")
+            local matches=active~=nil and (tostring(key)==tostring(active) or tostring(id)==tostring(active) or obj.Name=="CLIENT_BALL_"..tostring(active))
+            local row=seen[obj]
+            if row then row.match=row.match or matches;return end
+            row={obj=obj,match=matches,source=source};seen[obj]=row;table.insert(candidates,row)
         end
-        local c=resolveController()
+        local c=resolveController(now)
         if c then
-            for _,state in pairs(c.ActiveBalls) do if type(state)=="table" then add(state.Ball) end end
-        end
-        for _,obj in tags:GetTagged("Ball") do add(obj) end
-        local active=rs:GetAttribute("ActiveBall")
-        local function matches(model)
-            return active~=nil and (model.Name=="CLIENT_BALL_"..tostring(active) or tostring(model:GetAttribute("ServerId"))==tostring(active))
-        end
-        for _,model in models do if matches(model) then return resolvePart(model) end end
-        if #models==0 or active~=nil then
-            for _,obj in workspace:GetDescendants() do
-                if obj.Name:match("^CLIENT_BALL_") then add(obj) end
+            for id,state in pairs(c.ActiveBalls) do
+                if type(state)=="table" then add(state.Ball,id,"controller") end
             end
         end
-        if active~=nil then
-            for _,model in models do if matches(model) then return resolvePart(model) end end
-            -- Do not bind a stale ball while the next round is loading.
-            return nil
+        local function choose()
+            local found,count=nil,0
+            for _,row in candidates do
+                if active==nil or row.match then found=row;count+=1 end
+            end
+            if count==1 then return found.obj,found.source end
+            return nil,if count>1 then "Ambiguous ball: "..count.." candidates" else "Waiting for active ball"
         end
-        if #models==1 then return resolvePart(models[1]) end
-        if entry then
-            for _,model in models do if resolvePart(model)==entry.part then return entry.part end end
+        local obj,source=choose()
+        if obj then return obj,source end
+        if #candidates>0 and active==nil then return nil,source end
+        for _,o in tags:GetTagged("Ball") do add(o,nil,"tag") end
+        obj,source=choose()
+        if obj then return obj,source end
+        for _,o in workspace:GetDescendants() do
+            if o.Name:match("^CLIENT_BALL_") then add(o,nil,"workspace") end
         end
-        return nil
+        return choose()
     end
-    local function nonInteractive(p)
-        p.Anchored=true;p.CanCollide=false;p.CanTouch=false;p.CanQuery=false;p.CastShadow=false
-        for _,tag in tags:GetTags(p) do tags:RemoveTag(p,tag) end
+    local function box(name,color,transparency)
+        local b=Instance.new("BoxHandleAdornment")
+        b.Name=name;b.Adornee=anchor;b.Color3=color;b.Transparency=transparency;b.AlwaysOnTop=false;b.Parent=folder
+        return b
     end
-    local function attach(p)
-        clear()
-        local base=p.Size
-        local oldArchivable=p.Archivable
-        p.Archivable=true
-        local ok,copy=pcall(function() return p:Clone() end)
-        p.Archivable=oldArchivable
-        if not ok or not copy then error("Ball visual copy unavailable") end
-        for _,child in copy:GetChildren() do
-            if not (child:IsA("SurfaceAppearance") or child:IsA("Decal") or child:IsA("Texture")) then child:Destroy() end
-        end
-        for _,obj in copy:GetDescendants() do
-            for _,tag in tags:GetTags(obj) do tags:RemoveTag(obj,tag) end
-        end
-        nonInteractive(copy);copy.Name="NormalBallVisual";copy.Size=base;copy.LocalTransparencyModifier=0
-        copy.CFrame=p.CFrame
-        folder=Instance.new("Folder");folder.Name="AETHER_BallHitboxPreview";folder.Parent=workspace
-        copy.Parent=folder
-        -- Adorn the queried part itself, not a separately sized physics part.
-        -- The box is its actual oriented bounding box, not the mesh collision hull.
-        local outline=Instance.new("SelectionBox")
-        outline.Name="ActualBallBounds";outline.Adornee=p
-        outline.Color3=Color3.fromRGB(185,125,255);outline.LineThickness=.025
-        outline.SurfaceTransparency=1;outline.Transparency=.05;outline.Parent=folder
-        local guide=Instance.new("SphereHandleAdornment")
-        guide.Name="ApproximateBallRadius";guide.Adornee=p
-        guide.Color3=outline.Color3;guide.Transparency=.94
-        guide.AlwaysOnTop=false;guide.Radius=base.X*.5;guide.Parent=folder
-        entry={part=p,base=base,applied=base,ltm=p.LocalTransparencyModifier,copy=copy,guide=guide,outline=outline}
+    local function attach(obj)
+        clear();selected=obj
+        folder=Instance.new("Folder");folder.Name="AETHER_BallBoundsPreview";folder.Parent=workspace
+        anchor=Instance.new("Part");anchor.Name="VisualAnchor";anchor.Size=Vector3.one;anchor.Anchored=true
+        anchor.CanCollide=false;anchor.CanTouch=false;anchor.CanQuery=false;anchor.CastShadow=false;anchor.Transparency=1;anchor.Parent=folder
+        actual=box("ModelBounds",Color3.fromRGB(183,130,255),.85)
+        preview=box("ScaledPreview",Color3.fromRGB(110,200,255),.94)
+        queryBox=box("PrimaryPartBounds",Color3.fromRGB(255,191,100),.90)
         exp.reconnects+=1
+    end
+    local function attachPart(part)
+        local e={base=part.Size,applied=part.Size,ltm=part.LocalTransparencyModifier}
+        entries[part]=e
+        -- A separate, noninteractive visual preserves the original skin when possible.
+        if part.Transparency<1 then
+            local old=part.Archivable
+            local ok,copy=pcall(function() part.Archivable=true;return part:Clone() end)
+            pcall(function() part.Archivable=old end)
+            if ok and copy then
+                for _,child in copy:GetChildren() do
+                    if not (child:IsA("SurfaceAppearance") or child:IsA("Decal") or child:IsA("Texture") or child:IsA("SpecialMesh")) then child:Destroy() end
+                end
+                for _,obj in copy:GetDescendants() do
+                    for _,tag in tags:GetTags(obj) do tags:RemoveTag(obj,tag) end
+                end
+                for _,tag in tags:GetTags(copy) do tags:RemoveTag(copy,tag) end
+                copy.Name="BallSkin";copy.Anchored=true;copy.CanCollide=false;copy.CanTouch=false;copy.CanQuery=false;copy.CastShadow=false
+                copy.LocalTransparencyModifier=e.ltm;copy.Parent=folder;e.copy=copy
+            end
+        end
+        return e
+    end
+    local function contactParts(obj)
+        if obj:IsA("BasePart") then return if obj.CanQuery then {obj} else {} end
+        local explicit,queryable={},{}
+        for _,part in obj:GetDescendants() do
+            if part:IsA("BasePart") and part.CanQuery then
+                table.insert(queryable,part)
+                local name=string.lower(part.Name)
+                if name=="hitbox" or name=="collision" or name=="collider" or name=="ballhitbox" then table.insert(explicit,part) end
+            end
+        end
+        if #explicit>0 then return explicit end
+        local primary=obj.PrimaryPart
+        if primary and primary.CanQuery then return {primary} end
+        if #queryable==1 then return queryable end
+        return {}
+    end
+    local function updateParts(obj)
+        local targets=contactParts(obj)
+        local keep={}
+        local failures=0
+        for _,part in targets do keep[part]=true end
+        for part,e in pairs(table.clone(entries)) do if not keep[part] then release(part,e) end end
+        for _,part in targets do
+            local ok,why=pcall(function()
+                local e=entries[part] or attachPart(part)
+                local size=part.Size
+                if size~=e.applied then
+                    e.base=Vector3.new(
+                        if math.abs(size.X-e.applied.X)>.0001 then size.X else e.base.X,
+                        if math.abs(size.Y-e.applied.Y)>.0001 then size.Y else e.base.Y,
+                        if math.abs(size.Z-e.applied.Z)>.0001 then size.Z else e.base.Z)
+                end
+                local wanted=e.base*exp.factor
+                if e.wanted~=wanted or size~=e.applied then part.Size=wanted;e.wanted=wanted end
+                e.applied=part.Size
+                if e.copy and e.copy.Parent then
+                    if part.LocalTransparencyModifier~=1 then e.ltm=part.LocalTransparencyModifier end
+                    e.copy.Size=e.base;e.copy.CFrame=part.CFrame;e.copy.Color=part.Color;e.copy.Transparency=part.Transparency
+                    e.copy.LocalTransparencyModifier=e.ltm
+                    part.LocalTransparencyModifier=1
+                end
+            end)
+            if not ok then
+                failures+=1
+                local e=entries[part];if e then release(part,e) end
+                local msg=tostring(why)
+                if msg~=lastFailure then lastFailure=msg;app:log("Ball bounds",msg) end
+            end
+        end
+        return #targets,failures
     end
     function vb:setBallRadiusFactor(value)
         assert(type(value)=="number" and value==value and value>=1 and value<math.huge,"Enter a finite number >= 1")
-        exp.factor=value
+        exp.factor=math.clamp(value,1,20)
     end
     function vb:toggleBallRadiusGuide() exp.show=not exp.show end
     function vb:toggleBallRadius()
         if exp.enabled then reset();return end
         if app.mode~="Game" then exp.status="Switch to Game mode";return end
-        exp.enabled=true;exp.status="Waiting for match ball";searchAt=0
+        exp.enabled=true;exp.status="Waiting for match ball";searchAt=0;nextAt=0
     end
     local oldReset=vb.reset
-    function vb:reset()
-        reset()
-        oldReset(self)
-    end
+    function vb:reset() reset();oldReset(self) end
+    local source="unknown"
     local function tick()
         if not exp.enabled then return end
         if app.stopping or not gui.Parent or app.mode~="Game" then reset("Off | left Game mode");return end
+        local now=os.clock()
+        if now<nextAt then return end;nextAt=now+1/30
         if player:GetAttribute("Gameplay_InGame")~=true then
-            if entry or folder then clear() end
-            searchAt=0;lastActive=nil;exp.status="Waiting for match | auto reconnect"
-            return
+            if selected then clear() end
+            searchAt=0;lastActive=nil;exp.status="Waiting for match | auto reconnect";return
         end
         local active=rs:GetAttribute("ActiveBall")
         if active~=lastActive then clear();lastActive=active;searchAt=0 end
-        if entry and (not entry.part:IsDescendantOf(workspace) or not entry.part.CanQuery or not folder or not folder.Parent or entry.copy.Parent~=folder or entry.guide.Parent~=folder or entry.outline.Parent~=folder) then
-            clear();searchAt=0
+        if selected and (not selected:IsDescendantOf(workspace) or not folder or not folder.Parent or not anchor or not anchor.Parent) then clear();searchAt=0 end
+        if now>=searchAt then
+            searchAt=now+(if selected then .6 else .35)
+            local obj,why=findBall(now,active)
+            if obj then
+                if obj~=selected then attach(obj) end
+                source=why
+            else
+                -- A transient unresolved lookup must not tear down a still-valid ball.
+                -- An active-ID change or destroyed object is handled above.
+                if not selected then exp.status=why;return end
+                source="retained | "..why
+            end
         end
-        if os.clock()>=searchAt then
-            searchAt=os.clock()+(if entry then .5 else .25)
-            phase="Find active ball"
-            local p=findPart()
-            if entry and p~=entry.part then clear() end
-            phase="Create ball preview"
-            if p and not entry then attach(p) end
+        if not selected then return end
+        local targets,failures=updateParts(selected)
+        local cf,size,primary
+        if selected:IsA("Model") then
+            cf,size=selected:GetBoundingBox();primary=selected.PrimaryPart
+        else cf=selected.CFrame;size=selected.Size;primary=selected end
+        if size~=size or size.Magnitude<=0 or size.Magnitude>10000 then exp.status="Invalid model bounds";return end
+        anchor.CFrame=cf
+        actual.Size=size;actual.Visible=exp.show
+        local sample,e=next(entries)
+        preview.Visible=exp.show and sample~=nil
+        if sample and e then preview.Size=e.base;preview.CFrame=cf:ToObjectSpace(sample.CFrame) end
+        queryBox.Visible=exp.show and primary~=nil
+        if primary then queryBox.Size=primary.Size;queryBox.CFrame=cf:ToObjectSpace(primary.CFrame) end
+        if now>=diagnosticAt or primary~=lastPrimary then
+            diagnosticAt=now+.5
+            local parts=0;local queryable=0
+            if selected:IsA("BasePart") then parts=1;queryable=if selected.CanQuery then 1 else 0
+            else
+                for _,o in selected:GetDescendants() do
+                    if o:IsA("BasePart") then parts+=1;if o.CanQuery then queryable+=1 end end
+                end
+            end
+            lastPrimary,lastParts,lastSize=primary,parts,size
+            local detail=if sample and e then string.format("local %.2fx / %.2fx / %.2fx",e.applied.X/e.base.X,e.applied.Y/e.base.Y,e.applied.Z/e.base.Z) else "No unambiguous queryable contact part"
+            exp.status=string.format("%s | %s | %d parts / %d queryable | %d targets / %d errors | %s",
+                source,if primary then primary.ClassName else selected.ClassName,parts,queryable,targets,failures,detail)
         end
-        if not entry then exp.status="Waiting for active ball | auto reconnect";return end
-        local e=entry
-        local p=e.part
-        -- A game-side change to just one axis must not rebase the other,
-        -- already-expanded axes. Compare against the actual engine readback.
-        local observed=p.Size
-        if observed~=e.applied then
-            e.base=Vector3.new(
-                if math.abs(observed.X-e.applied.X)>.0001 then observed.X else e.base.X,
-                if math.abs(observed.Y-e.applied.Y)>.0001 then observed.Y else e.base.Y,
-                if math.abs(observed.Z-e.applied.Z)>.0001 then observed.Z else e.base.Z)
-        end
-        if p.LocalTransparencyModifier~=1 then e.ltm=p.LocalTransparencyModifier end
-        phase="Compute requested dimensions"
-        local target=e.base*exp.factor
-        if target.X>=math.huge or target.Y>=math.huge or target.Z>=math.huge then error("Size exceeds numeric range") end
-        -- Remember the engine readback so clamped dimensions never compound.
-        phase="Apply requested dimensions"
-        if e.requested~=target or p.Size~=e.applied then p.Size=target;e.requested=target end
-        e.applied=p.Size
-        phase="Update visual copy"
-        p.LocalTransparencyModifier=1
-        e.copy.Size=e.base;e.copy.CFrame=p.CFrame
-        e.copy.Transparency=p.Transparency;e.copy.Color=p.Color;e.copy.Material=p.Material
-        local size=e.applied
-        local round=math.abs(size.X-size.Y)<.01 and math.abs(size.X-size.Z)<.01
-        phase="Update guide"
-        local ok,err=pcall(function()
-            e.guide.Radius=math.min(size.X,size.Y,size.Z)*.5
-            e.guide.Visible=exp.show and round
-            e.outline.Visible=exp.show
-        end)
-        local detail=""
-        if not ok then
-            detail=" | Guide unavailable: "..reportFailure(phase,err)
-            pcall(function() e.guide.Visible=false;e.outline.Visible=false end)
-        end
-        local mismatch=(size-target).Magnitude>math.max(.01,target.Magnitude*1e-5)
-        if mismatch then detail=detail.." | Size limited by engine" end
-        exp.status=string.format("Requested %.5gx | actual XYZ %.4g / %.4g / %.4gx | bounds %.3f x %.3f x %.3f studs",exp.factor,size.X/e.base.X,size.Y/e.base.Y,size.Z/e.base.Z,size.X,size.Y,size.Z)..detail
     end
     scope:on(RunService.RenderStepped,function()
         local ok,err=pcall(tick)
         if not ok then
             clear();searchAt=os.clock()+.5
-            exp.status="Retrying | "..reportFailure(phase,err)
+            local msg=tostring(err);exp.status="Retrying | "..msg
+            if msg~=lastFailure then lastFailure=msg;app:log("Ball bounds",msg) end
         end
     end)
     scope:add(function() reset() end)
