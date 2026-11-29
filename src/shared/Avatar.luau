@@ -110,7 +110,7 @@ function A:step(char,s,t)
  local walk=self.walk
  local time=if s.reduce then 0 else t
  if s.reduce then walk=0 end
- if self.meshWing then Meshes.step(self.meshWing,char,body,head,s,time,walk) end
+ if self.meshWing then Meshes.step(self.meshWing,char,body,head,s,time,walk,not self.preview and not self.peer) end
  if self.meshHalo then Meshes.step(self.meshHalo,char,body,head,s,time,walk) end
  -- Red above the raised hand, blue below the opposite hand. Independent timers
  -- preserve opposite rotation and allow either effect to be toggled on its own.

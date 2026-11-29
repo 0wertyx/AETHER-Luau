@@ -729,7 +729,12 @@ local function visualsHub(a,kind,ui)
     ed:colorPicker("haloColor")
     for _,k in {"haloRadius","haloHeight","haloSpin","haloRainbow","haloDetail","haloWalk","haloGlow"} do ed:control(k) end
     ed:chips({"Disable all halos"},function() a:set("halo",false) end,1)
-   elseif kind=="Wings" then ed:group("Wings",{wingStyle=true,wings=true})
+   elseif kind=="Wings" then
+    if item.name=="Kagune" then
+     ed:title("KAGUNE FX")
+     ed:group("Kagune FX")
+    end
+    ed:group("Wings",{wingStyle=true,wings=true})
    else
     ed:group("Ambient",{starfallA=true,starfallB=true,bloom=true,worldBloomSize=true,worldExposure=true})
     ed:colorPicker("starfallA");ed:colorPicker("starfallB")

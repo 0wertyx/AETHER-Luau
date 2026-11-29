@@ -227,7 +227,96 @@ local haloMotion={
  ["Cluster Halo"]={.65,.12,.08,.14},["Fallen Fragments"]={.48,.19,.09,.18},
  ["Manji (卍)"]={.65,.035,.045,0},
 }
-function M.step(record,char,body,head,s,time,walk)
+-- Local RC particles, energy trails and pulse on the animated tips.
+local function rcColor(value,fallback)
+ local n=tonumber((tostring(value or fallback):gsub("#","")),16) or tonumber(fallback,16)
+ return Color3.fromRGB(math.floor(n/65536)%256,math.floor(n/256)%256,n%256)
+end
+local function rcAmount(value,default,max)
+ return math.clamp(tonumber(value) or default,0,max)/100
+end
+local function rcEmitter(parent,smoke)
+ local e=Instance.new("ParticleEmitter")
+ e.Name=if smoke then "RCMist" else "RCSparks"
+ e.Texture=if smoke then "rbxasset://textures/particles/smoke_main.dds" else "rbxasset://textures/particles/sparkles_main.dds"
+ e.Rate=0;e.Enabled=false;e.LightInfluence=0;e.LightEmission=if smoke then .05 else .85
+ e.Lifetime=if smoke then NumberRange.new(.35,.65) else NumberRange.new(.18,.4)
+ e.Speed=if smoke then NumberRange.new(.3,1.1) else NumberRange.new(1,3)
+ e.Drag=2;e.SpreadAngle=Vector2.new(180,180);e.Rotation=NumberRange.new(-180,180);e.RotSpeed=NumberRange.new(-70,70)
+ e.Size=if smoke then NumberSequence.new({NumberSequenceKeypoint.new(0,.16),NumberSequenceKeypoint.new(.6,.65),NumberSequenceKeypoint.new(1,.85)}) else NumberSequence.new(.17,0)
+ e.Transparency=NumberSequence.new(if smoke then .68 else .2,1)
+ e.Parent=parent
+ return e
+end
+local function rcCreate(record,now)
+ local folder=Instance.new("Folder");folder.Name="AetherKaguneFX";folder.Parent=record.model
+ local rc={folder=folder,tips={},started=now,nextPaint=0};record.rc=rc
+ local deepest={}
+ for _,r in ipairs(record.bones) do
+  local p=r.bone:FindFirstAncestorWhichIsA("BasePart")
+  if p and (not deepest[p] or r.depth>deepest[p].depth) then deepest[p]=r end
+ end
+ for i,part in ipairs(record.parts) do
+  if i>4 then break end
+  local r=deepest[part]
+  local anchor=Instance.new("Part");anchor.Name="RCTip_"..i;anchor.Size=Vector3.new(.08,.08,.08)
+  anchor.Transparency=1;anchor.Anchored=true;anchor.CanCollide=false;anchor.CanTouch=false;anchor.CanQuery=false;anchor.CastShadow=false
+  anchor.CFrame=if r then r.bone.TransformedWorldCFrame else part.CFrame;anchor.Parent=folder
+  local a=Instance.new("Attachment");a.Position=Vector3.new(0,.11,0);a.Parent=anchor
+  local b=Instance.new("Attachment");b.Position=Vector3.new(0,-.11,0);b.Parent=anchor
+  local trail=Instance.new("Trail");trail.Name="RCEnergyTrail";trail.Attachment0=a;trail.Attachment1=b;trail.Enabled=false
+  trail.FaceCamera=true;trail.LightEmission=.85;trail.LightInfluence=0;trail.MinLength=.07;trail.Lifetime=.16
+  trail.WidthScale=NumberSequence.new(1,0);trail.Transparency=NumberSequence.new(.3,1);trail.Parent=anchor
+  table.insert(rc.tips,{part=part,bone=r and r.bone,anchor=anchor,sparks=rcEmitter(a,false),smoke=rcEmitter(a,true),trail=trail})
+ end
+ local h=Instance.new("Highlight");h.Name="RCPulse";h.Adornee=record.model;h.DepthMode=Enum.HighlightDepthMode.Occluded
+ h.FillTransparency=1;h.OutlineTransparency=1;h.Parent=folder;rc.highlight=h
+ return rc
+end
+local function rcStep(record,s,now,move,still,allowed,char)
+ if record.def.kind~="kagune" then return end
+ if not allowed or s.kaguneFx==false or still then
+  if record.rc then record.rc.folder:Destroy();record.rc=nil end
+  return
+ end
+ local rc=record.rc or rcCreate(record,now)
+ for _,tip in ipairs(rc.tips) do
+  local cf=if tip.bone then tip.bone.TransformedWorldCFrame else tip.part.CFrame
+  if tip.last and (tip.last-cf.Position).Magnitude>18 then tip.trail:Clear();tip.sparks:Clear();tip.smoke:Clear() end
+  tip.anchor.CFrame=cf;tip.last=cf.Position
+ end
+ if now<rc.nextPaint then return end
+ rc.nextPaint=now+.05
+ local density=rcAmount(s.kaguneFxRate,80,150)
+ local glow=rcAmount(s.kaguneFxGlow,75,100)
+ local trailPower=rcAmount(s.kaguneFxTrail,70,100)
+ local hum=char:FindFirstChildOfClass("Humanoid")
+ local boost=1+.55*math.clamp(move or 0,0,1)+(if hum and hum.FloorMaterial==Enum.Material.Air then .2 else 0)
+ local pulse=if s.kaguneFxPulse==false then 1 else .8+.2*math.sin(now*4.5)
+ local a=rcColor(s.kaguneFxA,"FF254D");local b=rcColor(s.kaguneFxB,"20020B")
+ local palette=tostring(a).."/"..tostring(b)
+ if rc.palette~=palette then
+  rc.palette=palette
+  local spark=ColorSequence.new(a,a:Lerp(b,.6));local mist=ColorSequence.new(b,a:Lerp(b,.85))
+  for _,tip in ipairs(rc.tips) do tip.sparks.Color=spark;tip.smoke.Color=mist;tip.trail.Color=ColorSequence.new(a,b) end
+  rc.highlight.FillColor=a;rc.highlight.OutlineColor=a
+ end
+ local flash=if s.kaguneFxBurst~=false then math.max(0,1-(now-rc.started)/.4) else 0
+ rc.highlight.Enabled=glow>0
+ rc.highlight.FillTransparency=1-math.clamp(glow*(.12*pulse+.3*flash),0,.55)
+ rc.highlight.OutlineTransparency=1-math.clamp(glow*(.35*pulse+.3*flash),0,.75)
+ for _,tip in ipairs(rc.tips) do
+  tip.sparks.Enabled=density>0;tip.sparks.Rate=math.min(18,8*density*boost)
+  tip.smoke.Enabled=density>0;tip.smoke.Rate=math.min(10,5*density*boost)
+  tip.trail.Enabled=trailPower>0;tip.trail.Lifetime=.05+.17*trailPower*boost
+  if not rc.burstDone and s.kaguneFxBurst~=false and density>0 then
+   tip.sparks:Emit(math.floor(12*density));tip.smoke:Emit(math.floor(5*density))
+  end
+ end
+ rc.burstDone=true
+end
+
+function M.step(record,char,body,head,s,time,walk,allowKaguneFx)
  local def=record.def
  local model=record.model
  if not model.Parent then return end
@@ -285,7 +374,7 @@ function M.step(record,char,body,head,s,time,walk)
  end
  local hz=60
  local changed=record.still~=still
- if not changed and (still or (record.lastPose and now-record.lastPose<1/hz)) then return end
+ if not changed and (still or (record.lastPose and now-record.lastPose<1/hz)) then rcStep(record,s,now,move,still,allowKaguneFx,char);return end
  record.still=still
  if changed or not record.lastPose then record.lastPose=now
  else record.lastPose=now-((now-record.lastPose)%(1/hz)) end
@@ -312,5 +401,6 @@ function M.step(record,char,body,head,s,time,walk)
   end
   r.bone.Transform=tf
  end
+ rcStep(record,s,now,move,still,allowKaguneFx,char)
 end
 return M
