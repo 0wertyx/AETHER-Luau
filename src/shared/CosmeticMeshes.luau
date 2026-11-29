@@ -169,7 +169,19 @@ function M.step(record,char,body,head,s,time,walk)
  local target
  if halo then
   local y=math.max(head.Size.Y*.5+.35,(s.haloHeight or 105)/100)
-  target=head.CFrame*CFrame.new(0,y+math.sin(phase*1.8)*.035,0)
+  -- Drive visible model motion even when the imported mesh has no movable bones.
+  -- Accumulate angle rather than multiplying absolute clock time by the slider.
+  local clock=os.clock()
+  local dt=math.clamp(clock-(record.haloClock or clock),0,.1)
+  record.haloClock=clock
+  local speed=math.max(0,(s.haloSpin or 75)/75)
+  if not still then record.haloPhase=((record.haloPhase or 0)+dt*speed*.95)%(math.pi*2) end
+  local a=if still then 0 else (record.haloPhase or 0)
+  local orbital=def.name=="Stellaris" or def.name=="Orbitals" or def.name=="Eclipse"
+  local tilt=if orbital then .12 else .055
+  local bob=if still then 0 else math.sin(a*2)*.055
+  target=head.CFrame*CFrame.new(0,y+bob,0)
+   *CFrame.Angles(math.sin(a)*tilt,a,math.cos(a)*tilt)
  elseif def.kind=="kagune" then
   local lower=char:FindFirstChild("LowerTorso") or body
   local y=if lower==body then -body.Size.Y*.36 else 0
@@ -197,8 +209,16 @@ function M.step(record,char,body,head,s,time,walk)
     local amp=(.055+r.seg*.012)*(1+move*.45)*motion
     tf=CFrame.Angles(math.sin(q)*amp,math.cos(q*.81+r.tail)*amp*.72,math.sin(q*.63)*amp*.38)
    elseif halo then
-    local q=phase*speed*(if (r.ring or r.depth)%2==0 then -.48 else .32)
-    tf=CFrame.Angles(0,q,0)
+    -- Secondary skeletal motion; the main rotation is handled by the model pivot.
+    local index=r.ring or r.depth
+    local a=record.haloPhase or 0
+    local q=a+index*1.35
+    local orbital=def.name=="Stellaris" or def.name=="Orbitals" or def.name=="Eclipse"
+    if orbital then
+     tf=CFrame.Angles(math.sin(q)*.16,math.sin(q*.9)*.12,math.cos(q)*.12)
+    else
+     tf=CFrame.Angles(math.sin(q)*.025,math.sin(q)*.09,0)
+    end
    elseif r.side~=0 then
     local q=phase*2*speed-(r.depth-1)*.34
     local amp=(if r.depth>2 then .035 else .14)*motion
