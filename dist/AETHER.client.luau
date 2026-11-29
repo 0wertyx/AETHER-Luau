@@ -9528,7 +9528,6 @@ function V:cameraFadeStep(s,dt,active)
   local params=self.cameraFadeParams
   params.FilterDescendantsInstances={char}
   local pos=camera.CFrame.Position
-  local look=camera.CFrame.LookVector
   for _,p in ipairs(workspace:GetPartBoundsInRadius(pos,radius,params)) do
    if not p.CanCollide or p.Transparency>=.98 or cameraFadeCharacter(p) then continue end
    local localPos=p.CFrame:PointToObjectSpace(pos)
@@ -9536,7 +9535,7 @@ function V:cameraFadeStep(s,dt,active)
    local closest=Vector3.new(math.clamp(localPos.X,-h.X,h.X),math.clamp(localPos.Y,-h.Y,h.Y),math.clamp(localPos.Z,-h.Z,h.Z))
    local delta=p.CFrame:PointToWorldSpace(closest)-pos
    local distance=delta.Magnitude
-   if distance>=radius or (distance>.05 and delta:Dot(look)<-.15) then continue end
+   if distance>=radius then continue end
    local q=math.clamp(1-distance/radius,0,1)
    q=q*q*(3-2*q)
    local entry=entries[p]
@@ -9546,9 +9545,20 @@ function V:cameraFadeStep(s,dt,active)
     entries[p]=entry
    end
    entry.target=q*strength
+   -- Reach the camera's normal occlusion threshold before touching a nearby surface.
+   if distance<=radius*.65 and strength>=.35 then entry.target=math.max(entry.target,.35) end
+   if distance<=.55 and strength>=.35 then entry.amount=math.max(entry.amount,.35) end
+  end
+  -- Retain the fade only for previously nearby obstacles still between the
+  -- camera and its subject, avoiding a fade/zoom oscillation after crossing.
+  if next(entries) and (camera.Focus.Position-pos).Magnitude>1.1 then
+   for _,p in ipairs(camera:GetPartsObscuringTarget({camera.Focus.Position},{char})) do
+    local entry=entries[p]
+    if entry and entry.amount>=.25 then entry.target=math.max(entry.target,strength) end
+   end
   end
  end
- local k=if s.reduce then 1 else 1-math.exp(-math.clamp(dt or 0,0,.1)*16)
+ local k=if s.reduce then 1 else 1-math.exp(-math.clamp(dt or 0,0,.1)*22)
  for p,entry in pairs(entries) do
   if not p.Parent then entries[p]=nil;continue end
   local current=p.LocalTransparencyModifier
@@ -14102,14 +14112,19 @@ end)
 scope:add(function() RunService:UnbindFromRenderStep(cameraDiagLateBinding) end)
 -- Cursor tracking is isolated from the expensive AETHER/EditableImage frame.
 -- Use a unique binding: cleaning up an older reload cannot unbind the newer one.
-local pointerRenderBinding = "AETHER_Pointer_" .. game:GetService("HttpService"):GenerateGUID(false)
-RunService:BindToRenderStep(pointerRenderBinding, Enum.RenderPriority.Last.Value, function(dt)
+local cameraFadeBinding="AETHER_CameraFade_"..game:GetService("HttpService"):GenerateGUID(false)
+RunService:BindToRenderStep(cameraFadeBinding,Enum.RenderPriority.Camera.Value-2,function(dt)
     if app.stopping or not gui.Parent then return end
     local fadeOK,fadeError=pcall(view.cameraFadeStep,view,app.s,dt,app.mode=="Game")
     if not fadeOK then
         pcall(view.clearCameraFade,view)
         if app.cameraFadeError~=fadeError then app.cameraFadeError=fadeError;warn("[AETHER CAMERA FADE]",fadeError) end
     else app.cameraFadeError=nil end
+end)
+scope:add(function() RunService:UnbindFromRenderStep(cameraFadeBinding);view:clearCameraFade() end)
+local pointerRenderBinding = "AETHER_Pointer_" .. game:GetService("HttpService"):GenerateGUID(false)
+RunService:BindToRenderStep(pointerRenderBinding, Enum.RenderPriority.Last.Value, function()
+    if app.stopping or not gui.Parent then return end
     local ok, err = pcall(view.cursorStep, view, app.s)
     if not ok then
         pcall(view.restoreCursor,view)
