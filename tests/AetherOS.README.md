@@ -1,11 +1,13 @@
-# AETHER OS 0.2
+# AETHER OS 0.3
 
-Standalone Roblox Studio LocalScript. Install in StarterPlayerScripts in your own experience.
+Standalone LocalScript for StarterPlayerScripts in an owned Roblox Studio experience.
 
-- Unified top glass shell with application search, live app indicators, date, FPS and expandable Control Center.
-- Window focus borders, opening transitions, minimize, maximize and resize.
-- Drag the workspace to pan. Home centers it.
-- Ctrl+Space opens launcher; Escape closes menu (when not typing).
-- Kitty and AZR Files share an in-memory virtual disk. No external processes, network commands or host files.
-- Control Center includes grid, reduce motion, appearance and exit controls.
-- Layout and runtime behavior still need testing in Studio. No main AETHER integration or persistent virtual disk yet.
+- Infinite canvas: each app has independent world coordinates and size.
+- LMB drag window title; resize from the bottom-right grip.
+- MMB drag to pan; wheel to zoom towards pointer (45–225%).
+- In scrolling app contents, wheel scrolls normally; Ctrl+wheel zooms.
+- Touch: drag empty background to pan and window titles to move.
+- Home resets camera to 100%; dock reveals offscreen apps.
+- Grid tracks camera. Maximized windows and unified top shell stay in screen space.
+- Kitty and AZR Files share a session-only virtual filesystem.
+- Runtime behavior needs testing in Roblox; main AETHER build unchanged.

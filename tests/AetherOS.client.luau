@@ -1,4 +1,4 @@
--- AETHER OS 0.2 | standalone UI prototype for Roblox Studio.
+-- AETHER OS 0.3 | standalone UI prototype for Roblox Studio.
 -- LocalScript in StarterPlayerScripts. Virtual filesystem only; no host commands.
 local Players=game:GetService("Players")
 local Input=game:GetService("UserInputService")
@@ -51,13 +51,30 @@ local wallpaper=frame(desktop,UDim2.fromScale(0,0),UDim2.fromScale(1,1),Color3.f
 wallpaper.Active=true
 local gradient=make("UIGradient",wallpaper,{Rotation=35,Color=ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.fromRGB(35,25,54)),ColorSequenceKeypoint.new(.53,Color3.fromRGB(20,17,32)),ColorSequenceKeypoint.new(1,Color3.fromRGB(13,16,27))})})
 local grid=frame(wallpaper,UDim2.fromScale(0,0),UDim2.fromScale(1,1),C.bg,1)
-for i=0,32 do frame(grid,UDim2.fromScale(i/32,0),UDim2.new(0,1,1,0),C.line,.93) end
-for i=0,20 do frame(grid,UDim2.fromScale(0,i/20),UDim2.new(1,0,0,1),C.line,.93) end
+local gridX,gridY={},{}
+local function updateGrid(pan,zoom)
+ local spacing=64*zoom
+ local size=desktop.AbsoluteSize
+ local function axis(pool,extent,offset,vertical)
+  local start=offset%spacing
+  local count=math.ceil(extent/spacing)+1
+  for i=1,count do
+   local line=pool[i]
+   if not line then line=frame(grid,UDim2.new(),UDim2.new(),C.line,.88);pool[i]=line end
+   local n=start+(i-1)*spacing
+   line.Visible=true
+   line.Position=if vertical then UDim2.fromOffset(n,0) else UDim2.fromOffset(0,n)
+   line.Size=if vertical then UDim2.new(0,1,1,0) else UDim2.new(1,0,0,1)
+  end
+  for i=count+1,#pool do pool[i].Visible=false end
+ end
+ axis(gridX,size.X,pan.X,true);axis(gridY,size.Y,pan.Y,false)
+end
 local watermark=label(wallpaper,"A E T H E R",UDim2.new(.5,-180,.5,-40),UDim2.fromOffset(360,48),32)
 watermark.TextXAlignment=Enum.TextXAlignment.Center;watermark.TextTransparency=.72
 local subtitle=label(wallpaper,"I N F I N I T Y   /   W O R K S P A C E",UDim2.new(.5,-200,.5,9),UDim2.fromOffset(400,24),11)
 subtitle.TextXAlignment=Enum.TextXAlignment.Center;subtitle.TextColor3=C.muted;subtitle.TextTransparency=.5
-local deskInfo=label(wallpaper,"DESKTOP 01    /    Drag empty space to pan",UDim2.new(0,20,1,-36),UDim2.new(1,-40,0,24),12);deskInfo.TextColor3=C.muted
+local deskInfo=label(wallpaper,"DESKTOP 01   /   MMB: Pan   ·   Wheel: Zoom",UDim2.new(0,20,1,-36),UDim2.new(1,-40,0,24),12);deskInfo.TextColor3=C.muted
 local canvas=frame(desktop,UDim2.fromOffset(0,0),UDim2.fromScale(1,1),C.bg,1)
 local shell=frame(root,UDim2.new(.5,0,0,10),UDim2.new(1,-28,0,56),C.panel,.08)
 shell.AnchorPoint=Vector2.new(.5,0);shell.ZIndex=100;shell.ClipsDescendants=true;round(shell,20);outline(shell)
@@ -94,8 +111,8 @@ watch(shell:GetPropertyChangedSignal("AbsoluteSize"),responsive);responsive()
 local fs={
  ["/"]={dir=true},["/home"]={dir=true},["/apps"]={dir=true},["/config"]={dir=true},["/system"]={dir=true},
  ["/home/readme.txt"]={data="Welcome to AETHER OS.\nThis disk lives in memory.\nType help in Kitty Terminal."},
- ["/config/theme.txt"]={data="theme=violet\nversion=0.2"},
- ["/system/version"]={data="AZR Kernel 0.2 / Luau sandbox"},
+ ["/config/theme.txt"]={data="theme=violet\nversion=0.3"},
+ ["/system/version"]={data="AZR Kernel 0.3 / Luau sandbox"},
  ["/apps/kitty"]={data="Kitty Terminal"},["/apps/files"]={data="AZR Files"},
 }
 local changed=Instance.new("BindableEvent");changed.Parent=screen
@@ -135,6 +152,7 @@ local dockNames={kitty=">_",files="▤",settings="⚙",tasks="▦"}
 local order=1
 local drag=nil
 local pan=Vector2.zero
+local zoom=1
 local active=nil
 local function refreshDock()
  for id,b in pairs(dockButtons) do
@@ -161,43 +179,105 @@ end
 local function minimize(w)
  w.frame.Visible=false;topVisible()
 end
-local function maximize(w)
+-- Each window owns its world coordinates and logical size. The camera projects
+-- them onto a stationary canvas; shell and maximized windows are screen-space.
+local function project(w)
+ if not w.frame.Parent then return end
  if w.max then
-  w.frame.Position=w.savedPos;w.frame.Size=w.savedSize;w.max=false
- else
-  w.savedPos=w.frame.Position;w.savedSize=w.frame.Size;w.max=true
-  w.frame.Position=UDim2.fromOffset(-pan.X+8,-pan.Y+8)
+  w.scale.Scale=1
+  w.frame.Position=UDim2.fromOffset(8,8)
   w.frame.Size=UDim2.fromOffset(math.max(240,desktop.AbsoluteSize.X-16),math.max(180,desktop.AbsoluteSize.Y-16))
+ else
+  local p=w.world*zoom+pan
+  w.scale.Scale=zoom
+  w.frame.Position=UDim2.fromOffset(p.X,p.Y)
+  w.frame.Size=UDim2.fromOffset(w.size.X,w.size.Y)
  end
- focus(w)
+end
+local function camera(p,z)
+ pan=p;zoom=math.clamp(z,.45,2.25)
+ updateGrid(pan,zoom)
+ deskInfo.Text=("DESKTOP 01   /   %d%%   ·   X %d  Y %d   ·   MMB: Pan  /  Wheel: Zoom"):format(math.round(zoom*100),math.round(-pan.X/zoom),math.round(-pan.Y/zoom))
+ for _,w in pairs(windows) do project(w) end
 end
 local function setPan(p)
- pan=p;canvas.Position=UDim2.fromOffset(p.X,p.Y)
- deskInfo.Text=("DESKTOP 01    /    X %d  Y %d"):format(math.round(-p.X),math.round(-p.Y))
- for _,w in pairs(windows) do if w.max then w.frame.Position=UDim2.fromOffset(-p.X+8,-p.Y+8) end end
+ camera(p,1)
+end
+local function maximize(w)
+ w.max=not w.max;project(w);focus(w)
+end
+local function reveal(w)
+ if w.max then return end
+ local p=w.world*zoom+pan
+ local s=desktop.AbsoluteSize
+ local extent=w.size*zoom
+ if p.X+extent.X<48 or p.Y+extent.Y<42 or p.X>s.X-48 or p.Y>s.Y-42 then
+  camera(Vector2.new(math.max(16,(s.X-extent.X)/2),math.max(12,(s.Y-extent.Y)/2))-w.world*zoom,zoom)
+ end
 end
 local function startDrag(kind,w,i)
- if i.UserInputType~=Enum.UserInputType.MouseButton1 and i.UserInputType~=Enum.UserInputType.Touch then return end
+ if drag then return end
+ if kind=="pan" then
+  if i.UserInputType~=Enum.UserInputType.MouseButton3 and i.UserInputType~=Enum.UserInputType.Touch then return end
+ elseif i.UserInputType~=Enum.UserInputType.MouseButton1 and i.UserInputType~=Enum.UserInputType.Touch then return end
  if w and w.max then return end
  if w then focus(w) end
- drag={kind=kind,w=w,input=i,start=Vector2.new(i.Position.X,i.Position.Y),pan=pan}
- if w then drag.pos=w.frame.Position;drag.size=w.frame.AbsoluteSize end
+ drag={kind=kind,w=w,input=i,start=Vector2.new(i.Position.X,i.Position.Y),pan=pan,zoom=zoom}
+ if w then drag.pos=w.world;drag.size=w.size end
 end
+local function contains(o,p)
+ local a,s=o.AbsolutePosition,o.AbsoluteSize
+ return p.X>=a.X and p.Y>=a.Y and p.X<a.X+s.X and p.Y<a.Y+s.Y
+end
+local function desktopPoint(p)
+ return contains(desktop,p) and not contains(shell,p)
+end
+watch(Input.InputBegan,function(i)
+ local p=Vector2.new(i.Position.X,i.Position.Y)
+ if i.UserInputType==Enum.UserInputType.MouseButton3 and desktopPoint(p) then startDrag("pan",nil,i) end
+end)
 watch(Input.InputChanged,function(i)
+ if i.UserInputType==Enum.UserInputType.MouseWheel then
+  local p=Vector2.new(i.Position.X,i.Position.Y)
+  if drag or not desktopPoint(p) then return end
+  -- Preserve normal scrolling inside app content. Ctrl+wheel always zooms.
+  local force=Input:IsKeyDown(Enum.KeyCode.LeftControl) or Input:IsKeyDown(Enum.KeyCode.RightControl)
+  if not force then
+   for _,hit in ipairs(gui:GetGuiObjectsAtPosition(p.X,p.Y)) do
+    if hit:IsDescendantOf(canvas) then
+     local o=hit
+     while o and o~=canvas do
+      if o:IsA("ScrollingFrame") then return end
+      o=o.Parent
+     end
+     break
+    end
+   end
+  end
+  local localP=p-desktop.AbsolutePosition
+  local nextZoom=math.clamp(zoom*1.12^i.Position.Z,.45,2.25)
+  camera(localP-(localP-pan)*(nextZoom/zoom),nextZoom)
+  return
+ end
  local d=drag;if not d then return end
  if d.input.UserInputType==Enum.UserInputType.Touch then if i~=d.input then return end
  elseif i.UserInputType~=Enum.UserInputType.MouseMovement then return end
  local delta=Vector2.new(i.Position.X,i.Position.Y)-d.start
- if d.kind=="pan" then setPan(d.pan+delta)
+ if d.kind=="pan" then camera(d.pan+delta,d.zoom)
  elseif d.w and d.w.frame.Parent then
-  if d.kind=="move" then d.w.frame.Position=d.pos+UDim2.fromOffset(delta.X,delta.Y)
-  else d.w.frame.Size=UDim2.fromOffset(math.clamp(d.size.X+delta.X,260,1600),math.clamp(d.size.Y+delta.Y,180,1000)) end
+  local step=delta/d.zoom
+  if d.kind=="move" then d.w.world=d.pos+step
+  else d.w.size=Vector2.new(math.clamp(d.size.X+step.X,260,1600),math.clamp(d.size.Y+step.Y,180,1000)) end
+  project(d.w)
  end
 end)
 watch(Input.InputEnded,function(i)
- if drag and (i==drag.input or (drag.input.UserInputType==Enum.UserInputType.MouseButton1 and i.UserInputType==Enum.UserInputType.MouseButton1)) then drag=nil end
+ if drag and (i==drag.input or (drag.input.UserInputType~=Enum.UserInputType.Touch and drag.input.UserInputType==i.UserInputType)) then drag=nil end
 end)
-wallpaper.InputBegan:Connect(function(i) startDrag("pan",nil,i) end)
+watch(Input.WindowFocusReleased,function() drag=nil end)
+wallpaper.InputBegan:Connect(function(i)
+ if i.UserInputType==Enum.UserInputType.Touch then startDrag("pan",nil,i) end
+end)
 local function closeWindow(w)
  if windows[w.id]~=w then return end
  windows[w.id]=nil
@@ -205,14 +285,16 @@ local function closeWindow(w)
  w.frame:Destroy();topVisible()
 end
 local function openApp(id)
- if windows[id] then local w=windows[id];w.frame.Visible=true;focus(w);return w end
+ if windows[id] then local w=windows[id];w.frame.Visible=true;reveal(w);focus(w);return w end
  local a=apps[id];if not a then return end
  local width=math.min(a.width or 480,math.max(280,desktop.AbsoluteSize.X-30))
  local height=math.min(a.height or 320,math.max(190,desktop.AbsoluteSize.Y-30))
  local shift=0;for _ in pairs(windows) do shift+=22 end
- local f=frame(canvas,UDim2.fromOffset(24+shift-pan.X,20+shift-pan.Y),UDim2.fromOffset(width,height),C.window,.04)
+ local f=frame(canvas,UDim2.new(),UDim2.fromOffset(width,height),C.window,.04)
  f.Active=true;round(f,16);local stroke=outline(f)
- local w={id=id,frame=f,max=false,stroke=stroke};windows[id]=w
+ local scale=make("UIScale",f,{Scale=zoom})
+ local w={id=id,frame=f,max=false,stroke=stroke,scale=scale,world=(Vector2.new(24+shift,20+shift)-pan)/zoom,size=Vector2.new(width,height)};windows[id]=w
+ project(w)
  make("UIGradient",f,{Rotation=90,Color=ColorSequence.new(Color3.fromRGB(255,255,255),Color3.fromRGB(213,206,233))})
  local title=frame(f,UDim2.fromOffset(0,0),UDim2.new(1,0,0,42),C.panel,.10);round(title,14);title.Active=true
  frame(f,UDim2.fromOffset(10,42),UDim2.new(1,-20,0,1),C.line,.65)
@@ -228,7 +310,7 @@ local function openApp(id)
  local grip=button(f,"◢",UDim2.new(1,-20,1,-20),UDim2.fromOffset(18,18))
  grip.InputBegan:Connect(function(i) startDrag("resize",w,i) end)
  focus(w);a.build(body,w)
- local scale=make("UIScale",f,{Scale=if reducedMotion then 1 else .97});animate(scale,{Scale=1},.19)
+ if not reducedMotion then f.BackgroundTransparency=.35;animate(f,{BackgroundTransparency=.04},.19) end
  return w
 end
 -- Kitty terminal interprets a finite set of virtual OS commands.
@@ -270,14 +352,14 @@ apps.kitty={name="Kitty  /  Terminal",short=">_",width=500,height=326,build=func
   elseif cmd=="echo" then line(args)
   elseif cmd=="clear" then log.Text=""
   elseif cmd=="history" then line(table.concat(history,"\n"))
-  elseif cmd=="neofetch" then line("AETHER OS 0.2\nAZR Kernel / Luau\nShell: unified glass bar\nDisk: virtual / RAM\nKitty: command interpreter")
+  elseif cmd=="neofetch" then line("AETHER OS 0.3\nAZR Kernel / Luau\nShell: unified glass bar\nDisk: virtual / RAM\nKitty: command interpreter")
   elseif cmd=="open" then if apps[args] then openApp(args) else line("Apps: kitty, files, settings, tasks") end
   else line("Unknown command: "..cmd) end
   prompt.Text="azr:"..cwd.." $"
  end
  button(body,"Run",UDim2.new(1,-64,1,-35),UDim2.fromOffset(64,35),run)
  entry.FocusLost:Connect(function(enter) if enter then run() end end)
- line("AZR Kernel 0.2  ·  Kitty Terminal")
+ line("AZR Kernel 0.3  ·  Kitty Terminal")
  line("Type help to list virtual commands.")
 end}
 apps.files={name="AZR Files",short="Files",width=430,height=340,build=function(body,w)
@@ -393,7 +475,7 @@ watch(Run.RenderStepped,function(dt)
  if elapsed>=1 then clock.Text=os.date("%H:%M");dateLabel.Text=os.date("%d.%m");fpsLabel.Text=math.floor(frames/elapsed+.5).." FPS";elapsed=0;frames=0 end
 end)
 watch(root:GetPropertyChangedSignal("AbsoluteSize"),function()
- for _,w in pairs(windows) do if w.max then w.frame.Size=UDim2.fromOffset(math.max(240,desktop.AbsoluteSize.X-16),math.max(180,desktop.AbsoluteSize.Y-16)) end end
+ camera(pan,zoom)
 end)
 screen.Destroying:Connect(function()
  for _,w in pairs(windows) do if w.cleanup then w.cleanup() end end
@@ -402,10 +484,11 @@ screen.Destroying:Connect(function()
 end)
 task.defer(function()
  if screen.Parent then
+  camera(pan,zoom)
   openApp("kitty")
   if desktop.AbsoluteSize.X>=920 then
    local w=openApp("files")
-   if w then w.frame.Position=UDim2.fromOffset(math.floor(desktop.AbsoluteSize.X*.55)-pan.X,90-pan.Y) end
+   if w then w.world=(Vector2.new(math.floor(desktop.AbsoluteSize.X*.55),90)-pan)/zoom;project(w) end
   end
  end
 end)
