@@ -3405,6 +3405,56 @@ local function frame(dt, now)
     end
     store:tick(os.clock())
 end
+-- Read-only camera diagnostics. Does not change camera, input or character state.
+local cameraDiag={untilAt=os.clock()+12,nextAt=0,pre=nil,native=nil,post=nil,lastLock=nil,lastLate=nil}
+local function cameraDiagCapture()
+    local c=workspace.CurrentCamera
+    local h=humanoid
+    local root=h and h.Parent and h.Parent:FindFirstChild("HumanoidRootPart")
+    if not c then return nil end
+    local subject=c.CameraSubject
+    local rootPos=root and root.Position
+    local screen,visible
+    if rootPos then screen,visible=c:WorldToViewportPoint(rootPos) end
+    return {pos=c.CFrame.Position,focus=c.Focus.Position,look=c.CFrame.LookVector,root=rootPos,
+        offset=h and h.CameraOffset,kind=c.CameraType.Name,
+        subject=if not subject then "none" elseif subject==h then "local Humanoid" elseif subject==root then "local root" else subject.ClassName,
+        mouse=UserInputService.MouseBehavior.Name,screen=screen,visible=visible,viewport=c.ViewportSize,
+        auto=h and h.AutoRotate}
+end
+local function cameraDiagVec(v)
+    if not v then return "-" end
+    return string.format("(%.1f,%.1f,%.1f)",v.X,v.Y,v.Z)
+end
+local function cameraDiagDelta(a,b)
+    return if a and b then (a.pos-b.pos).Magnitude else 0
+end
+local function cameraDiagLine(tag,v)
+    if not v then return tag..": no camera" end
+    return string.format("%s: pos=%s focus=%s root=%s offset=%s dist=%.1f type=%s subject=%s mouse=%s auto=%s screen=%s visible=%s viewport=%dx%d",
+        tag,cameraDiagVec(v.pos),cameraDiagVec(v.focus),cameraDiagVec(v.root),cameraDiagVec(v.offset),
+        if v.root then (v.pos-v.root).Magnitude else -1,v.kind,v.subject,v.mouse,tostring(v.auto),
+        cameraDiagVec(v.screen),tostring(v.visible),v.viewport.X,v.viewport.Y)
+end
+local function cameraDiagStart(reason)
+    cameraDiag.untilAt=os.clock()+10;cameraDiag.nextAt=0
+    print("[AETHER CAM] capture: "..reason)
+end
+scope:on(UserInputService.InputBegan,function(input)
+    if input.KeyCode==Enum.KeyCode.F6 and (UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.RightControl)) then
+        cameraDiagStart("Ctrl+F6")
+    end
+end)
+local cameraDiagPreBinding="AETHER_CamDiagPre_"..game:GetService("HttpService"):GenerateGUID(false)
+RunService:BindToRenderStep(cameraDiagPreBinding,Enum.RenderPriority.Camera.Value-1,function()
+    if app.stopping or not gui.Parent then return end
+    if cameraDiag.lastLock~=app.s.lock then
+        cameraDiag.lastLock=app.s.lock
+        cameraDiagStart("lock="..tostring(app.s.lock))
+    end
+    if os.clock()<=cameraDiag.untilAt then cameraDiag.pre=cameraDiagCapture() end
+end)
+scope:add(function() RunService:UnbindFromRenderStep(cameraDiagPreBinding) end)
 -- Run the combined camera/lock pass after Roblox's native camera update.
 local cameraRenderBinding="AETHER_Camera_"..game:GetService("HttpService"):GenerateGUID(false)
 RunService:BindToRenderStep(cameraRenderBinding,Enum.RenderPriority.Camera.Value+1,function(dt)
@@ -3421,12 +3471,38 @@ RunService:BindToRenderStep(cameraRenderBinding,Enum.RenderPriority.Camera.Value
         if not ok then app.volleyball.play.cameraAim="Off";app.volleyball.play.cameraStatus="Aim error: "..tostring(result);app:log("Spike aim",result);return nil end
         return result
     end
+    local tracing=os.clock()<=cameraDiag.untilAt
+    if tracing then cameraDiag.native=cameraDiagCapture() end
     local ok,err=pcall(view.step,view,styled,if app.mode=="Game" then humanoid else nil,blocked,math.min(dt,.1),os.clock(),aimStep)
+    if tracing then cameraDiag.post=cameraDiagCapture() end
     if not ok then
+        if tracing then warn("[AETHER CAM] view.step: "..tostring(err)) end
         if app.cameraError~=err then app.cameraError=err;app:log("Camera",err) end
     else app.cameraError=nil end
 end)
 scope:add(function() RunService:UnbindFromRenderStep(cameraRenderBinding) end)
+local cameraDiagLateBinding="AETHER_CamDiagLate_"..game:GetService("HttpService"):GenerateGUID(false)
+RunService:BindToRenderStep(cameraDiagLateBinding,Enum.RenderPriority.Last.Value+1,function()
+    if app.stopping or not gui.Parent then return end
+    local now=os.clock()
+    if now>cameraDiag.untilAt then return end
+    local late=cameraDiagCapture()
+    local nativeDelta=cameraDiagDelta(cameraDiag.pre,cameraDiag.native)
+    local aetherDelta=cameraDiagDelta(cameraDiag.native,cameraDiag.post)
+    local lateDelta=cameraDiagDelta(cameraDiag.post,late)
+    local frameDelta=cameraDiagDelta(cameraDiag.lastLate,late)
+    cameraDiag.lastLate=late
+    if now<cameraDiag.nextAt then return end
+    cameraDiag.nextAt=now+(if math.max(nativeDelta,aetherDelta,lateDelta,frameDelta)>3 then .2 else 1)
+    print(string.format("[AETHER CAM] lock=%s owner=%s mode=%s menu=%s reticle=%s visible=%s nativeDelta=%.2f aetherDelta=%.2f lateDelta=%.2f frameDelta=%.2f",
+        tostring(app.s.lock),tostring(view.lockOwner),tostring(app.s.cameraMode),tostring(ui.opened),
+        tostring(app.s.lockReticle),tostring(view.shiftReticleActive),nativeDelta,aetherDelta,lateDelta,frameDelta))
+    print("[AETHER CAM] "..cameraDiagLine("before-native",cameraDiag.pre))
+    print("[AETHER CAM] "..cameraDiagLine("before-AETHER",cameraDiag.native))
+    print("[AETHER CAM] "..cameraDiagLine("after-AETHER",cameraDiag.post))
+    print("[AETHER CAM] "..cameraDiagLine("late",late))
+end)
+scope:add(function() RunService:UnbindFromRenderStep(cameraDiagLateBinding) end)
 -- Cursor tracking is isolated from the expensive AETHER/EditableImage frame.
 -- Use a unique binding: cleaning up an older reload cannot unbind the newer one.
 local pointerRenderBinding = "AETHER_Pointer_" .. game:GetService("HttpService"):GenerateGUID(false)
