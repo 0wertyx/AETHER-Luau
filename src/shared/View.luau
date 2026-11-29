@@ -122,6 +122,7 @@ function V:restoreCursor()
  if self.icon~=nil then Input.MouseIconEnabled=self.icon;self.icon=nil end
 end
 function V:destroy()
+ self:releaseThrough()
  self:releaseCamera()
  self:restoreCursor()
  if self.previewImage then self.previewImage:Destroy();self.previewImage=nil end
@@ -205,7 +206,7 @@ function V:cursorStep(s)
   self.motionTrail:step(hit,s,os.clock())
  else self.motionTrail:hide() end
 end
-function V:step(s,hum,menu,dt,t,aimStep)
+function V:normalStep(s,hum,menu,dt,t,aimStep)
  self.menuOpen=menu
  local camera=workspace.CurrentCamera
  local hrp=hum and hum.Parent and hum.Parent:FindFirstChild("HumanoidRootPart")
@@ -269,5 +270,187 @@ function V:step(s,hum,menu,dt,t,aimStep)
  -- Rasterization and gradient work is independent of pointer position.
  if self.previewHost and not self.pointer.Visible then self.glyph:step(s,os.clock()) end
  self.settings=s
+end
+-- Independent opt-in third-person controller. Never run alongside normalStep.
+function V:releaseThrough()
+ local q=self.through
+ if not q then return end
+ self.through=nil
+ if q.wheel then q.wheel:Disconnect() end
+ for part,e in pairs(q.faded) do
+  if part.Parent and math.abs(part.LocalTransparencyModifier-e.last)<.001 then
+   part.LocalTransparencyModifier=e.base
+  end
+ end
+ local owned=q.drag or self.mouse~=nil
+ self:releaseLock(false)
+ if owned and Input.MouseBehavior==Enum.MouseBehavior.LockCurrentPosition then
+  Input.MouseBehavior=Enum.MouseBehavior.Default
+ end
+ if q.camera.Parent and q.camera.CameraType==Enum.CameraType.Scriptable then
+  q.camera.FieldOfView=q.fov
+  if q.subject and q.subject.Parent then q.camera.CameraSubject=q.subject end
+  q.camera.CameraType=q.kind
+ end
+ self.lockOwner="None"
+end
+local function throughCharacterPart(part)
+ local p=part.Parent
+ while p and p~=workspace do
+  if p:IsA("Model") and p:FindFirstChildOfClass("Humanoid") then return true end
+  p=p.Parent
+ end
+ return false
+end
+function V:throughFade(q,s,dt,focus)
+ local t=os.clock()
+ local strength=math.clamp((s.cameraThroughFade or 80)/100,0,.95)
+ if t>=q.scanAt then
+  q.scanAt=t+.05
+  for _,e in pairs(q.faded) do e.target=0 end
+  local count=0
+  local function mark(part,amount)
+   if count>=48 or not part:IsA("BasePart") or part:IsA("Terrain") or not part.CanCollide or part.Transparency>=.98 or throughCharacterPart(part) then return end
+   local e=q.faded[part]
+   if not e then
+    local v=part.LocalTransparencyModifier
+    e={base=v,last=v,alpha=0,target=0}
+    q.faded[part]=e
+   end
+   if e.target==0 then count+=1 end
+   e.target=math.max(e.target,amount)
+  end
+  for _,part in ipairs(q.camera:GetPartsObscuringTarget({focus},{q.hum.Parent})) do mark(part,strength) end
+  local pos=q.camera.CFrame.Position
+  q.near.FilterDescendantsInstances={q.hum.Parent}
+  for _,part in ipairs(workspace:GetPartBoundsInRadius(pos,2.5,q.near)) do
+   local p=part.CFrame:PointToObjectSpace(pos)
+   local h=part.Size*.5
+   local nearest=Vector3.new(math.clamp(p.X,-h.X,h.X),math.clamp(p.Y,-h.Y,h.Y),math.clamp(p.Z,-h.Z,h.Z))
+   local x=math.clamp(1-(p-nearest).Magnitude/2.5,0,1)
+   if x>0 then mark(part,strength*x*x*(3-2*x)) end
+  end
+ end
+ local k=if s.reduce then 1 else 1-math.exp(-dt*18)
+ for part,e in pairs(q.faded) do
+  if not part.Parent then q.faded[part]=nil;continue end
+  local v=part.LocalTransparencyModifier
+  if math.abs(v-e.last)>.001 then e.base=v end
+  e.alpha+=(e.target-e.alpha)*k
+  if e.target==0 and e.alpha<.005 then
+   part.LocalTransparencyModifier=e.base
+   q.faded[part]=nil
+  else
+   e.last=math.max(e.base,e.alpha)
+   part.LocalTransparencyModifier=e.last
+  end
+ end
+end
+function V:throughStep(s,hum,menu,dt)
+ local camera=workspace.CurrentCamera
+ local root=hum and hum.Parent and hum.Parent:FindFirstChild("HumanoidRootPart")
+ if not camera or not root or hum.Health<=0 or hum.Sit or not Input.MouseEnabled
+  or Input:GetLastInputType()==Enum.UserInputType.Touch
+  or self.player.CameraMode==Enum.CameraMode.LockFirstPerson then return false end
+ self.menuOpen=menu
+ local blocked=menu or Gui.MenuIsOpen or Input:GetFocusedTextBox()~=nil
+ local q=self.through
+ if q and (q.camera~=camera or q.hum~=hum) then self:releaseThrough();return false end
+ if q and (camera.CameraType~=Enum.CameraType.Scriptable or camera.CameraSubject~=hum) then
+  self.throughFailed=true;return false
+ end
+ if not q then
+  if camera.CameraType~=Enum.CameraType.Custom or camera.CameraSubject~=hum or blocked or draggingCamera()
+   or self:nativeLockAvailable() then return false end
+  local focus=camera.Focus.Position
+  local offset=focus-root.Position
+  local distance=(camera.CFrame.Position-focus).Magnitude
+  local minZoom=math.max(2,self.player.CameraMinZoomDistance)
+  local maxZoom=math.min(128,self.player.CameraMaxZoomDistance)
+  if maxZoom<minZoom or offset.Magnitude>8 or distance<2 or distance>128 then return false end
+  local look=camera.CFrame.LookVector
+  self:releaseCamera()
+  if camera.CameraType~=Enum.CameraType.Custom or camera.CameraSubject~=hum then return false end
+  local near=OverlapParams.new()
+  near.FilterType=Enum.RaycastFilterType.Exclude
+  near.MaxParts=32
+  near.RespectCanCollide=true
+  q={camera=camera,hum=hum,kind=camera.CameraType,subject=camera.CameraSubject,fov=camera.FieldOfView,
+   yaw=math.atan2(-look.X,-look.Z),pitch=math.asin(math.clamp(look.Y,-1,1)),
+   distance=math.clamp(distance,minZoom,maxZoom),offset=offset,
+   baseHeight=math.clamp(offset.Y-(if s.camera then s.cameraHeight/10 else 0),0,5),
+   faded={},scanAt=0,drag=false,scroll=0,near=near}
+  self.through=q
+  q.wheel=Input.InputChanged:Connect(function(input,processed)
+   if self.through==q and not processed and not self.menuOpen and not Gui.MenuIsOpen
+    and not Input:GetFocusedTextBox() and input.UserInputType==Enum.UserInputType.MouseWheel then
+    q.scroll=math.clamp(q.scroll+input.Position.Z,-12,12)
+   end
+  end)
+  camera.CameraType=Enum.CameraType.Scriptable
+ end
+ if self:nativeLockAvailable() then self.throughFailed=true;return false end
+ local minZoom=math.max(2,self.player.CameraMinZoomDistance)
+ local maxZoom=math.min(128,self.player.CameraMaxZoomDistance)
+ if maxZoom<minZoom then return false end
+ local lock=s.lock and not blocked
+ local drag=not blocked and draggingCamera()
+ local hadCapture=self.mouse~=nil or q.drag
+ local delta=if hadCapture and (lock or drag) then Input:GetMouseDelta() else Vector2.zero
+ if lock then
+  if not self.mouse then
+   self.mouse=Enum.MouseBehavior.Default
+   self.lockHum=hum
+   self.auto=hum.AutoRotate
+   self.releaseFrames=nil;self.releaseWaitForButtons=nil
+  end
+  q.drag=false
+  Input.MouseBehavior=Enum.MouseBehavior.LockCenter
+  hum.AutoRotate=false
+ else
+  self:releaseLock(false)
+  if drag then
+   if Input.MouseBehavior==Enum.MouseBehavior.Default or Input.MouseBehavior==Enum.MouseBehavior.LockCurrentPosition then
+    Input.MouseBehavior=Enum.MouseBehavior.LockCurrentPosition
+    q.drag=true
+   end
+  elseif q.drag then
+   if Input.MouseBehavior==Enum.MouseBehavior.LockCurrentPosition then Input.MouseBehavior=Enum.MouseBehavior.Default end
+   q.drag=false
+  end
+ end
+ self.lockOwner=if lock then "AETHER" else "None"
+ q.yaw=(q.yaw-delta.X*.003)%(math.pi*2)
+ q.pitch=math.clamp(q.pitch-delta.Y*.003,math.rad(-80),math.rad(80))
+ if not blocked then q.distance=math.clamp(q.distance*math.exp(-q.scroll*.16),minZoom,maxZoom) end
+ q.scroll=0
+ local yaw=CFrame.Angles(0,q.yaw,0)
+ local rotation=yaw*CFrame.Angles(q.pitch,0,0)
+ local desired=Vector3.new(0,q.baseHeight+(if s.camera then s.cameraHeight/10 else 0),0)
+ if lock then desired+=yaw.RightVector*((s.shoulder or 0)/10) end
+ local k=if s.reduce then 1 else 1-math.exp(-dt*18)
+ q.offset=q.offset:Lerp(desired,k)
+ local focus=root.Position+q.offset
+ camera.Focus=CFrame.new(focus)
+ camera.CFrame=CFrame.new(focus)*rotation*CFrame.new(0,0,q.distance)
+ if s.camera then camera.FieldOfView+=(s.fov-camera.FieldOfView)*k end
+ if lock then root.CFrame=CFrame.new(root.Position)*yaw end
+ self:throughFade(q,s,dt,focus)
+ if self.previewHost and not self.pointer.Visible then self.glyph:step(s,os.clock()) end
+ self.settings=s
+ return true
+end
+function V:step(s,hum,menu,dt,t,aimStep)
+ if not s.cameraThrough then self.throughFailed=nil end
+ if s.cameraThrough and s.cameraMode=="Follow" and not self.throughFailed then
+  local ok,used=pcall(self.throughStep,self,s,hum,menu,math.clamp(dt,0,.1))
+  if ok and used then return end
+  if not ok then
+   self.throughFailed=true
+   warn("[AETHER Camera Through] falling back to Follow:",used)
+  end
+ end
+ if self.through then self:releaseThrough() end
+ return self:normalStep(s,hum,menu,dt,t,aimStep)
 end
 return V
