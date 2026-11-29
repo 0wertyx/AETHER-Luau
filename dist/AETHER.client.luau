@@ -3298,7 +3298,6 @@ function UI:colorPicker(k,alphaKey)
 end
 function UI:group(g,skip) for _,k in S.order do if S.defs[k].group==g and not(skip and skip[k]) then self:control(k) end end end
 return UI
-
 end
 -- END MODULE Controls
 
@@ -6946,7 +6945,6 @@ function E.render(a,tab,ui)
  end
 end
 return E
-
 end
 -- END MODULE Pages
 
@@ -7715,7 +7713,6 @@ for _,v in S.defs.wingStyle.min do S.presets.Wings[v]={wings=true,wingStyle=v} e
 for _,v in S.defs.haloStyle.min do S.presets.Halos[v]={halo=true,haloStyle=v} end
 for _,v in S.skies do S.presets.Ambient[v[1]]=S.sky(v) end
 return S
-
 end
 -- END MODULE Schema
 
@@ -8254,7 +8251,6 @@ function Store:tick(now)
  if self.dirty and self.ready and not self.pending and now-self.lastEdit>2 and now-self.lastWrite>12 then self:save() end
 end
 return Store
-
 end
 -- END MODULE Storage
 
