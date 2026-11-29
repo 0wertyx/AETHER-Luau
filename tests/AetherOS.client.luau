@@ -1,4 +1,4 @@
--- AETHER OS 0.3 | standalone UI prototype for Roblox Studio.
+-- AETHER OS 0.4 | standalone UI prototype for Roblox Studio.
 -- LocalScript in StarterPlayerScripts. Virtual filesystem only; no host commands.
 local Players=game:GetService("Players")
 local Input=game:GetService("UserInputService")
@@ -111,8 +111,8 @@ watch(shell:GetPropertyChangedSignal("AbsoluteSize"),responsive);responsive()
 local fs={
  ["/"]={dir=true},["/home"]={dir=true},["/apps"]={dir=true},["/config"]={dir=true},["/system"]={dir=true},
  ["/home/readme.txt"]={data="Welcome to AETHER OS.\nThis disk lives in memory.\nType help in Kitty Terminal."},
- ["/config/theme.txt"]={data="theme=violet\nversion=0.3"},
- ["/system/version"]={data="AZR Kernel 0.3 / Luau sandbox"},
+ ["/config/theme.txt"]={data="theme=violet\nversion=0.4"},
+ ["/system/version"]={data="AZR Kernel 0.4 / Luau sandbox"},
  ["/apps/kitty"]={data="Kitty Terminal"},["/apps/files"]={data="AZR Files"},
 }
 local changed=Instance.new("BindableEvent");changed.Parent=screen
@@ -154,6 +154,23 @@ local drag=nil
 local pan=Vector2.zero
 local zoom=1
 local active=nil
+local focusToken=0
+local function releaseTyping(w)
+ focusToken+=1
+ if w and w.input and Input:GetFocusedTextBox()==w.input then w.input:ReleaseFocus(false) end
+end
+local function requestTyping(w)
+ focusToken+=1
+ local token=focusToken
+ task.defer(function()
+  if token==focusToken and screen.Parent and active==w.id and windows[w.id]==w and w.frame.Visible and w.input and w.input.Parent then
+   local focused=Input:GetFocusedTextBox()
+   if not focused or focused==w.input then
+    if focused~=w.input then w.input:CaptureFocus();w.input.CursorPosition=#w.input.Text+1 end
+   end
+  end
+ end)
+end
 local function refreshDock()
  for id,b in pairs(dockButtons) do
   local w=windows[id]
@@ -167,17 +184,21 @@ local function refreshDock()
  end
  if taskRefresh then taskRefresh() end
 end
-local function focus(w)
- if active~=w.id then order+=1;w.frame.ZIndex=order end
- active=w.id;refreshDock()
+local function focus(w,typing)
+ if active~=w.id then
+  releaseTyping(windows[active])
+  order+=1;w.frame.ZIndex=order;active=w.id;refreshDock()
+ end
+ if typing~=false and w.input then requestTyping(w) end
 end
 local function topVisible()
  local best=nil
  for _,w in pairs(windows) do if w.frame.Visible and (not best or w.frame.ZIndex>best.frame.ZIndex) then best=w end end
  active=best and best.id or nil;refreshDock()
+ if best and best.input then requestTyping(best) end
 end
 local function minimize(w)
- w.frame.Visible=false;topVisible()
+ releaseTyping(w);w.frame.Visible=false;topVisible()
 end
 -- Each window owns its world coordinates and logical size. The camera projects
 -- them onto a stationary canvas; shell and maximized windows are screen-space.
@@ -215,14 +236,14 @@ local function reveal(w)
   camera(Vector2.new(math.max(16,(s.X-extent.X)/2),math.max(12,(s.Y-extent.Y)/2))-w.world*zoom,zoom)
  end
 end
-local function startDrag(kind,w,i)
+local function startDrag(kind,w,i,edges)
  if drag then return end
  if kind=="pan" then
   if i.UserInputType~=Enum.UserInputType.MouseButton3 and i.UserInputType~=Enum.UserInputType.Touch then return end
  elseif i.UserInputType~=Enum.UserInputType.MouseButton1 and i.UserInputType~=Enum.UserInputType.Touch then return end
  if w and w.max then return end
  if w then focus(w) end
- drag={kind=kind,w=w,input=i,start=Vector2.new(i.Position.X,i.Position.Y),pan=pan,zoom=zoom}
+ drag={kind=kind,w=w,input=i,start=Vector2.new(i.Position.X,i.Position.Y),pan=pan,zoom=zoom,edges=edges}
  if w then drag.pos=w.world;drag.size=w.size end
 end
 local function contains(o,p)
@@ -232,9 +253,49 @@ end
 local function desktopPoint(p)
  return contains(desktop,p) and not contains(shell,p)
 end
+local function hitWindow(p)
+ -- PlayerGui hit order follows actual visual layering.
+ for _,hit in ipairs(gui:GetGuiObjectsAtPosition(p.X,p.Y)) do
+  if hit==shell or hit:IsDescendantOf(shell) then return nil,nil end
+  for _,w in pairs(windows) do
+   if w.frame.Visible and (hit==w.frame or hit:IsDescendantOf(w.frame)) then return w,hit end
+  end
+ end
+ return nil,nil
+end
+local function resizeEdges(w,p,touch)
+ if w.max then return nil end
+ local a,s=w.frame.AbsolutePosition,w.frame.AbsoluteSize
+ local b=touch and 16 or 9
+ local l=p.X-a.X<=b;local r=a.X+s.X-p.X<=b
+ local t=p.Y-a.Y<=b;local bottom=a.Y+s.Y-p.Y<=b
+ if l or r or t or bottom then return {l=l,r=r,t=t,b=bottom} end
+end
 watch(Input.InputBegan,function(i)
  local p=Vector2.new(i.Position.X,i.Position.Y)
- if i.UserInputType==Enum.UserInputType.MouseButton3 and desktopPoint(p) then startDrag("pan",nil,i) end
+ if i.UserInputType==Enum.UserInputType.MouseButton3 then
+  if desktopPoint(p) then startDrag("pan",nil,i) end
+  return
+ end
+ local touch=i.UserInputType==Enum.UserInputType.Touch
+ if not touch and i.UserInputType~=Enum.UserInputType.MouseButton1 then return end
+ if not desktopPoint(p) then releaseTyping(windows[active]);return end
+ local w,hit=hitWindow(p)
+ if not w then
+  releaseTyping(windows[active]);active=nil;refreshDock()
+  if touch then startDrag("pan",nil,i) end
+  return
+ end
+ focus(w,false)
+ local e=resizeEdges(w,p,touch)
+ if e then startDrag("resize",w,i,e);return end
+ local obj=hit;local control=false
+ while obj and obj~=w.frame do
+  if obj:IsA("GuiButton") or obj:IsA("TextBox") then control=true;break end
+  obj=obj.Parent
+ end
+ if not control and w.title and (hit==w.title or hit:IsDescendantOf(w.title)) then startDrag("move",w,i)
+ elseif w.input and not (hit:IsA("TextBox") and hit~=w.input) then requestTyping(w) end
 end)
 watch(Input.InputChanged,function(i)
  if i.UserInputType==Enum.UserInputType.MouseWheel then
@@ -267,7 +328,14 @@ watch(Input.InputChanged,function(i)
  elseif d.w and d.w.frame.Parent then
   local step=delta/d.zoom
   if d.kind=="move" then d.w.world=d.pos+step
-  else d.w.size=Vector2.new(math.clamp(d.size.X+step.X,260,1600),math.clamp(d.size.Y+step.Y,180,1000)) end
+  else
+   local e=d.edges
+   local minX=d.w.id=="kitty" and 340 or 260
+   local width=math.clamp(d.size.X+(if e.r then step.X elseif e.l then -step.X else 0),minX,1600)
+   local height=math.clamp(d.size.Y+(if e.b then step.Y elseif e.t then -step.Y else 0),180,1000)
+   d.w.size=Vector2.new(width,height)
+   d.w.world=d.pos+Vector2.new(if e.l then d.size.X-width else 0,if e.t then d.size.Y-height else 0)
+  end
   project(d.w)
  end
 end)
@@ -275,11 +343,10 @@ watch(Input.InputEnded,function(i)
  if drag and (i==drag.input or (drag.input.UserInputType~=Enum.UserInputType.Touch and drag.input.UserInputType==i.UserInputType)) then drag=nil end
 end)
 watch(Input.WindowFocusReleased,function() drag=nil end)
-wallpaper.InputBegan:Connect(function(i)
- if i.UserInputType==Enum.UserInputType.Touch then startDrag("pan",nil,i) end
-end)
 local function closeWindow(w)
  if windows[w.id]~=w then return end
+ releaseTyping(w)
+ if drag and drag.w==w then drag=nil end
  windows[w.id]=nil
  if w.cleanup then w.cleanup() end
  w.frame:Destroy();topVisible()
@@ -303,13 +370,11 @@ local function openApp(id)
  button(title,"—",UDim2.new(1,-105,0,5),UDim2.fromOffset(29,27),function() minimize(w) end)
  button(title,"□",UDim2.new(1,-72,0,5),UDim2.fromOffset(29,27),function() maximize(w) end)
  button(title,"×",UDim2.new(1,-39,0,5),UDim2.fromOffset(29,27),function() closeWindow(w) end)
- title.InputBegan:Connect(function(i) startDrag("move",w,i) end)
- f.InputBegan:Connect(function(i) if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then focus(w) end end)
+ w.title=title
  local body=frame(f,UDim2.fromOffset(12,52),UDim2.new(1,-24,1,-68),C.window,1)
  body.ClipsDescendants=true
- local grip=button(f,"◢",UDim2.new(1,-20,1,-20),UDim2.fromOffset(18,18))
- grip.InputBegan:Connect(function(i) startDrag("resize",w,i) end)
- focus(w);a.build(body,w)
+ focus(w,false);a.build(body,w)
+ if w.input then requestTyping(w) end
  if not reducedMotion then f.BackgroundTransparency=.35;animate(f,{BackgroundTransparency=.04},.19) end
  return w
 end
@@ -322,6 +387,8 @@ apps.kitty={name="Kitty  /  Terminal",short=">_",width=500,height=326,build=func
  local prompt=label(body,"azr:/home $",UDim2.new(0,8,1,-34),UDim2.fromOffset(108,32),12);prompt.Font=Enum.Font.Code;prompt.TextColor3=C.accent;prompt.ZIndex=3
  local entry=make("TextBox",body,{Position=UDim2.new(0,120,1,-35),Size=UDim2.new(1,-190,0,35),BackgroundColor3=C.bg,TextColor3=C.ink,PlaceholderColor3=C.muted,TextSize=14,Font=Enum.Font.Code,ClearTextOnFocus=false,Text="",PlaceholderText="help",TextXAlignment=Enum.TextXAlignment.Left,BorderSizePixel=0})
  round(entry,9);pad(entry,8)
+ w.input=entry
+ entry.Focused:Connect(function() focus(w,false) end)
  local function line(text)
   log.Text=(log.Text..tostring(text).."\n"):sub(-18000)
   task.defer(function() if output.Parent then output.CanvasPosition=Vector2.new(0,math.max(0,output.AbsoluteCanvasSize.Y-output.AbsoluteWindowSize.Y)) end end)
@@ -329,7 +396,7 @@ apps.kitty={name="Kitty  /  Terminal",short=">_",width=500,height=326,build=func
  local function run()
   local raw=entry.Text;entry.Text=""
   local cmd,args=raw:match("^%s*(%S+)%s*(.-)%s*$")
-  if not cmd then return end
+  if not cmd then if active==w.id then requestTyping(w) end;return end
   table.insert(history,raw);if #history>100 then table.remove(history,1) end;line("azr:"..cwd.." $ "..raw)
   local a,rest=args:match("^(%S+)%s*(.*)$");local p=pathOf(cwd,a)
   if cmd=="help" then line("help | ls [path] | pwd | cd path | cat file\nmkdir path | touch file | write file text\nrm file | echo text | clear | history | neofetch | open app")
@@ -340,7 +407,7 @@ apps.kitty={name="Kitty  /  Terminal",short=">_",width=500,height=326,build=func
     line(#names>0 and table.concat(names,"  ") or "(empty)")
    end
   elseif cmd=="cd" then if fs[p] and fs[p].dir then cwd=p else line("Directory not found") end
-  elseif cmd=="cat" then if fs[p] and not fs[p].dir then line(fs[p].data) else line("File not found") end
+  elseif cmd=="cat" or cmd=="read" then if a and fs[p] and not fs[p].dir then line(fs[p].data) else line("File not found; use cat or read <file>") end
   elseif cmd=="mkdir" or cmd=="touch" or cmd=="write" then
    if not a then line("Path required") else
     local ok,err=put(p,cmd=="write" and rest or (cmd=="touch" and fs[p] and fs[p].data or ""),cmd=="mkdir")
@@ -352,14 +419,15 @@ apps.kitty={name="Kitty  /  Terminal",short=">_",width=500,height=326,build=func
   elseif cmd=="echo" then line(args)
   elseif cmd=="clear" then log.Text=""
   elseif cmd=="history" then line(table.concat(history,"\n"))
-  elseif cmd=="neofetch" then line("AETHER OS 0.3\nAZR Kernel / Luau\nShell: unified glass bar\nDisk: virtual / RAM\nKitty: command interpreter")
+  elseif cmd=="neofetch" then line("AETHER OS 0.4\nAZR Kernel / Luau\nShell: unified glass bar\nDisk: virtual / RAM\nKitty: command interpreter")
   elseif cmd=="open" then if apps[args] then openApp(args) else line("Apps: kitty, files, settings, tasks") end
   else line("Unknown command: "..cmd) end
   prompt.Text="azr:"..cwd.." $"
+  if active==w.id then requestTyping(w) end
  end
  button(body,"Run",UDim2.new(1,-64,1,-35),UDim2.fromOffset(64,35),run)
  entry.FocusLost:Connect(function(enter) if enter then run() end end)
- line("AZR Kernel 0.3  ·  Kitty Terminal")
+ line("AZR Kernel 0.4  ·  Kitty Terminal")
  line("Type help to list virtual commands.")
 end}
 apps.files={name="AZR Files",short="Files",width=430,height=340,build=function(body,w)
@@ -418,6 +486,7 @@ local function hidePopup()
  menuKind=nil;shellHeight(56)
 end
 local function showMenu(system)
+ releaseTyping(windows[active])
  if popup then popup:Destroy();popup=nil end
  menuKind=system and "system" or "apps"
  local height=system and 230 or 210
