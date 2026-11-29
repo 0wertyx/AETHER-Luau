@@ -121,7 +121,88 @@ function V:restoreCursor()
  self.motionTrail:hide()
  if self.icon~=nil then Input.MouseIconEnabled=self.icon;self.icon=nil end
 end
+-- Local camera-proximity fade: never changes server transparency or collision.
+local function cameraFadeCharacter(part)
+ local p=part.Parent
+ while p and p~=workspace do
+  if p:IsA("Model") and p:FindFirstChildOfClass("Humanoid") then return true end
+  p=p.Parent
+ end
+ return false
+end
+function V:clearCameraFade()
+ if not self.cameraFadeParts then return end
+ for p,entry in pairs(self.cameraFadeParts) do
+  if p.Parent and math.abs(p.LocalTransparencyModifier-entry.last)<.001 then
+   p.LocalTransparencyModifier=entry.base
+  end
+ end
+ table.clear(self.cameraFadeParts)
+ self.cameraFadeAt=nil
+end
+function V:cameraFadeStep(s,dt,active)
+ local camera=workspace.CurrentCamera
+ local char=self.player.Character
+ local hum=char and char:FindFirstChildOfClass("Humanoid")
+ if not s.cameraNearFade or not active or not camera or not hum or hum.Health<=0 or camera.CameraSubject~=hum then
+  self:clearCameraFade();return
+ end
+ self.cameraFadeParts=self.cameraFadeParts or {}
+ local entries=self.cameraFadeParts
+ local radius=math.clamp(s.cameraFadeDistance or 3,1,6)
+ local strength=math.clamp((s.cameraFadeAmount or 80)/100,0,.95)
+ local now=os.clock()
+ if not self.cameraFadeAt or now>=self.cameraFadeAt then
+  self.cameraFadeAt=now+.05
+  for _,entry in pairs(entries) do entry.target=0 end
+  if not self.cameraFadeParams then
+   local params=OverlapParams.new()
+   params.FilterType=Enum.RaycastFilterType.Exclude
+   params.MaxParts=48
+   params.RespectCanCollide=true
+   self.cameraFadeParams=params
+  end
+  local params=self.cameraFadeParams
+  params.FilterDescendantsInstances={char}
+  local pos=camera.CFrame.Position
+  local look=camera.CFrame.LookVector
+  for _,p in ipairs(workspace:GetPartBoundsInRadius(pos,radius,params)) do
+   if not p.CanCollide or p.Transparency>=.98 or cameraFadeCharacter(p) then continue end
+   local localPos=p.CFrame:PointToObjectSpace(pos)
+   local h=p.Size*.5
+   local closest=Vector3.new(math.clamp(localPos.X,-h.X,h.X),math.clamp(localPos.Y,-h.Y,h.Y),math.clamp(localPos.Z,-h.Z,h.Z))
+   local delta=p.CFrame:PointToWorldSpace(closest)-pos
+   local distance=delta.Magnitude
+   if distance>=radius or (distance>.05 and delta:Dot(look)<-.15) then continue end
+   local q=math.clamp(1-distance/radius,0,1)
+   q=q*q*(3-2*q)
+   local entry=entries[p]
+   if not entry then
+    local base=p.LocalTransparencyModifier
+    entry={base=base,last=base,amount=0,target=0}
+    entries[p]=entry
+   end
+   entry.target=q*strength
+  end
+ end
+ local k=if s.reduce then 1 else 1-math.exp(-math.clamp(dt or 0,0,.1)*16)
+ for p,entry in pairs(entries) do
+  if not p.Parent then entries[p]=nil;continue end
+  local current=p.LocalTransparencyModifier
+  if math.abs(current-entry.last)>.001 then entry.base=current end
+  entry.amount+=(entry.target-entry.amount)*k
+  if entry.target==0 and entry.amount<.005 then
+   p.LocalTransparencyModifier=entry.base
+   entries[p]=nil
+  else
+   local value=entry.base+(1-entry.base)*entry.amount
+   p.LocalTransparencyModifier=value
+   entry.last=value
+  end
+ end
+end
 function V:destroy()
+ self:clearCameraFade()
  self:releaseCamera()
  self:restoreCursor()
  if self.previewImage then self.previewImage:Destroy();self.previewImage=nil end
