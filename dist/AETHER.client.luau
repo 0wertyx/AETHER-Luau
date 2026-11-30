@@ -3163,6 +3163,11 @@ local function request(def)
     part.Name="Mesh_"..i;part.Anchored=true;part.CanCollide=false;part.CanTouch=false;part.CanQuery=false
     part.Massless=true;part.CastShadow=false
     part:SetAttribute("AetherEmissive",false)
+    if def.authored then
+     part:SetAttribute("AetherOpaqueCosmetic",true)
+     part.Transparency=0;part.LocalTransparencyModifier=0
+     pcall(function() part.DoubleSided=true end)
+    end
     part.Size=mesh:GetSize()
     local base=Vector3.zero
     if not def.allowStatic or #mesh:GetBones()>0 then
@@ -3180,6 +3185,7 @@ local function request(def)
     if def.authored and def.emission then
      local appearance=Instance.new("SurfaceAppearance")
      local ok=pcall(function()
+      appearance.AlphaMode=Enum.AlphaMode.Overlay
       appearance.ColorMap="rbxassetid://"..tostring(tex)
       appearance.EmissiveMaskContent=Content.fromAssetId(def.emission)
       appearance.EmissiveStrength=.55
@@ -3458,7 +3464,8 @@ local function formPaint(record,f,reveal,age,body,head,s,now)
  for i,p in ipairs(record.parts) do
   local delay=(i-1)%4*.045
   local visible=smoothstep((age-.37-delay)/.44)
-  p.Transparency=1-visible
+  p.Transparency=if age>=1 then 0 else 1-visible
+  if record.def.authored and p.LocalTransparencyModifier~=0 then p.LocalTransparencyModifier=0 end
  end
 end
 
@@ -3655,7 +3662,10 @@ function M.stepMask(record,head,s,reveal)
  local scale=math.clamp(head.Size.X/2,.5,2)
  if record.lastScale~=scale then record.model:ScaleTo(record.scale0*scale);record.lastScale=scale end
  record.model:PivotTo(head.CFrame*CFrame.Angles(0,math.pi,0))
- for _,p in ipairs(record.parts) do p.Transparency=1-math.clamp(reveal or 1,0,1) end
+ for _,p in ipairs(record.parts) do
+  p.Transparency=1-math.clamp(reveal or 1,0,1)
+  if p.LocalTransparencyModifier~=0 then p.LocalTransparencyModifier=0 end
+ end
 end
 return M
 end
@@ -10175,7 +10185,7 @@ function V:throughFade(q,s,dt,focus)
   local count=0
   local function mark(part,amount)
    -- Camera occlusion is visual: non-solid but visible geometry can also obscure the view.
-   if count>=48 or not part:IsA("BasePart") or part:IsA("Terrain") or part.Transparency>=.98 or throughCharacterPart(part) then return end
+   if count>=48 or not part:IsA("BasePart") or part:IsA("Terrain") or part.Transparency>=.98 or part:GetAttribute("AetherOpaqueCosmetic")==true or throughCharacterPart(part) then return end
    local e=q.faded[part]
    if not e then
     local v=part.LocalTransparencyModifier
@@ -10199,6 +10209,9 @@ function V:throughFade(q,s,dt,focus)
  local k=if s.reduce then 1 else 1-math.exp(-dt*18)
  for part,e in pairs(q.faded) do
   if not part.Parent then q.faded[part]=nil;continue end
+  if part:GetAttribute("AetherOpaqueCosmetic")==true then
+   part.LocalTransparencyModifier=0;q.faded[part]=nil;continue
+  end
   local v=part.LocalTransparencyModifier
   if math.abs(v-e.last)>.001 then e.base=v end
   e.alpha+=(e.target-e.alpha)*k

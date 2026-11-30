@@ -122,6 +122,11 @@ local function request(def)
     part.Name="Mesh_"..i;part.Anchored=true;part.CanCollide=false;part.CanTouch=false;part.CanQuery=false
     part.Massless=true;part.CastShadow=false
     part:SetAttribute("AetherEmissive",false)
+    if def.authored then
+     part:SetAttribute("AetherOpaqueCosmetic",true)
+     part.Transparency=0;part.LocalTransparencyModifier=0
+     pcall(function() part.DoubleSided=true end)
+    end
     part.Size=mesh:GetSize()
     local base=Vector3.zero
     if not def.allowStatic or #mesh:GetBones()>0 then
@@ -139,6 +144,7 @@ local function request(def)
     if def.authored and def.emission then
      local appearance=Instance.new("SurfaceAppearance")
      local ok=pcall(function()
+      appearance.AlphaMode=Enum.AlphaMode.Overlay
       appearance.ColorMap="rbxassetid://"..tostring(tex)
       appearance.EmissiveMaskContent=Content.fromAssetId(def.emission)
       appearance.EmissiveStrength=.55
@@ -417,7 +423,8 @@ local function formPaint(record,f,reveal,age,body,head,s,now)
  for i,p in ipairs(record.parts) do
   local delay=(i-1)%4*.045
   local visible=smoothstep((age-.37-delay)/.44)
-  p.Transparency=1-visible
+  p.Transparency=if age>=1 then 0 else 1-visible
+  if record.def.authored and p.LocalTransparencyModifier~=0 then p.LocalTransparencyModifier=0 end
  end
 end
 
@@ -614,6 +621,9 @@ function M.stepMask(record,head,s,reveal)
  local scale=math.clamp(head.Size.X/2,.5,2)
  if record.lastScale~=scale then record.model:ScaleTo(record.scale0*scale);record.lastScale=scale end
  record.model:PivotTo(head.CFrame*CFrame.Angles(0,math.pi,0))
- for _,p in ipairs(record.parts) do p.Transparency=1-math.clamp(reveal or 1,0,1) end
+ for _,p in ipairs(record.parts) do
+  p.Transparency=1-math.clamp(reveal or 1,0,1)
+  if p.LocalTransparencyModifier~=0 then p.LocalTransparencyModifier=0 end
+ end
 end
 return M

@@ -311,7 +311,7 @@ function V:throughFade(q,s,dt,focus)
   local count=0
   local function mark(part,amount)
    -- Camera occlusion is visual: non-solid but visible geometry can also obscure the view.
-   if count>=48 or not part:IsA("BasePart") or part:IsA("Terrain") or part.Transparency>=.98 or throughCharacterPart(part) then return end
+   if count>=48 or not part:IsA("BasePart") or part:IsA("Terrain") or part.Transparency>=.98 or part:GetAttribute("AetherOpaqueCosmetic")==true or throughCharacterPart(part) then return end
    local e=q.faded[part]
    if not e then
     local v=part.LocalTransparencyModifier
@@ -335,6 +335,9 @@ function V:throughFade(q,s,dt,focus)
  local k=if s.reduce then 1 else 1-math.exp(-dt*18)
  for part,e in pairs(q.faded) do
   if not part.Parent then q.faded[part]=nil;continue end
+  if part:GetAttribute("AetherOpaqueCosmetic")==true then
+   part.LocalTransparencyModifier=0;q.faded[part]=nil;continue
+  end
   local v=part.LocalTransparencyModifier
   if math.abs(v-e.last)>.001 then e.base=v end
   e.alpha+=(e.target-e.alpha)*k
