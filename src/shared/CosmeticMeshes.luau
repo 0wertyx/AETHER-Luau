@@ -532,6 +532,82 @@ local function rcStep(record,s,now,move,still,allowed,char)
  rc.burstDone=true
 end
 
+-- Curve-based cosmetic pose for the four Rinkaku tendrils.
+local function arcRotation(from,to)
+ if from.Magnitude<.0001 or to.Magnitude<.0001 then return CFrame.identity end
+ local a,b=from.Unit,to.Unit
+ local d=math.clamp(a:Dot(b),-1,1)
+ local axis=a:Cross(b)
+ if axis.Magnitude<.0001 then
+  if d>0 then return CFrame.identity end
+  axis=a:Cross(if math.abs(a.Y)<.9 then Vector3.yAxis else Vector3.xAxis)
+ end
+ return CFrame.fromAxisAngle(axis.Unit,math.acos(d))
+end
+local function rinkakuCurves(record,body,progress,s)
+ if not record.arcChains then
+  local chains={}
+  for _,r in ipairs(record.bones) do
+   local owner=r.bone:FindFirstAncestorWhichIsA("BasePart")
+   if owner then
+    local chain=chains[owner]
+    if not chain then chain={};chains[owner]=chain end
+    table.insert(chain,r)
+   end
+  end
+  record.arcChains={}
+  for _,chain in pairs(chains) do
+   table.sort(chain,function(a,b) return a.depth<b.depth end)
+   local linear=#chain>=2
+   for i=2,#chain do if chain[i].bone.Parent~=chain[i-1].bone then linear=false;break end end
+   if linear and chain[1].bone.Parent:IsA("Bone") then table.insert(record.arcChains,chain) end
+  end
+ end
+ local forward,up,right=body.CFrame.LookVector,body.CFrame.UpVector,body.CFrame.RightVector
+ local growth=math.clamp((s.kaguneClickGrow or 60)/100,0,1)
+ local strength=math.clamp((s.kaguneClickForce or 145)/145,.15,1.52)
+ for _,chain in ipairs(record.arcChains) do
+  local first=chain[1]
+  local group=first.group or first.tail
+  local delay=(group-1)%4*.025
+  local x=math.clamp((progress-delay)/(1-delay),0,1)
+  local blend=smoothstep(x/.25)*(1-smoothstep((x-.56)/.44))
+  blend=math.clamp(blend*strength,0,1)
+  if blend<.00001 then continue end
+  local root=first.bone.Parent.TransformedWorldCFrame
+  local idle={root};local positions={root.Position};local lengths={0}
+  local length=0
+  for i,r in ipairs(chain) do
+   local cf=idle[i]*r.bone.CFrame*r.bone.Transform
+   idle[i+1]=cf
+   length+=(cf.Position-idle[i].Position).Magnitude
+   lengths[i+1]=length
+  end
+  if length<.001 then continue end
+  local side=if first.side~=0 then first.side else 1
+  local upper=if group>2 then 1 else -1
+  local reach=length*(1+growth*.65)
+  for i=2,#idle do
+   local t=lengths[i]/length
+   local curve=root.Position
+    +forward*(reach*t)
+    +right*(side*length*(.12*math.sin(math.pi*t)+.12*t))
+    +up*(length*(.24*math.sin(math.pi*t)+upper*.13*t))
+   positions[i]=idle[i].Position:Lerp(curve,blend)
+  end
+  local parent=root
+  for i,r in ipairs(chain) do
+   local j=i+1
+   local before=if j<#idle then idle[j+1].Position-idle[j].Position else idle[j].Position-idle[j-1].Position
+   local after=if j<#idle then positions[j+1]-positions[j] else positions[j]-positions[j-1]
+   local rotation=arcRotation(before,after)*idle[j].Rotation
+   local desired=CFrame.new(positions[j])*rotation
+   r.bone.Transform=(parent*r.bone.CFrame):ToObjectSpace(desired)
+   parent=desired
+  end
+ end
+end
+
 function M.step(record,char,body,head,s,time,walk,allowKaguneFx)
  local def=record.def
  local model=record.model
@@ -557,7 +633,7 @@ function M.step(record,char,body,head,s,time,walk,allowKaguneFx)
  if not flourishActive then record.flourishAt=nil end
  local peak=math.sin(math.pi*flourishProgress)^2
  local grow=math.clamp((s.kaguneClickGrow or 60)/100,0,1)
- local expand=1+peak*grow*.22
+ local expand=if def.kind=="kagune" and stage==1 then 1 else 1+peak*grow*.22
  local scale=math.clamp((if def.authored then 1 else def.width/record.width0)*factor*expand,.05,20)
  local finishing=record.wasFlourishing and not flourishActive
  record.wasFlourishing=flourishActive
@@ -628,7 +704,7 @@ function M.step(record,char,body,head,s,time,walk,allowKaguneFx)
     -- Stylized animation of independently moving fantasy appendages.
     -- No targets, collisions, damage, character displacement or server events.
     local pitch,yaw,roll=0,0,0
-    if flourishActive then
+    if flourishActive and stage~=1 then
      local group=r.group or r.tail
      local count=math.max(1,#record.parts)
      local selected=(record.flourishIndex or 1)-1
@@ -666,6 +742,7 @@ function M.step(record,char,body,head,s,time,walk,allowKaguneFx)
   end
   r.bone.Transform=tf
  end
+ if flourishActive and stage==1 then rinkakuCurves(record,body,flourishProgress,s) end
  rcStep(record,s,now,move,still,allowKaguneFx,char)
 end
 function M.stepMask(record,head,s,reveal)
