@@ -556,22 +556,27 @@ local function rinkakuCurves(record,body,progress,s)
    end
   end
   record.arcChains={}
-  for _,chain in pairs(chains) do
+  for owner,chain in pairs(chains) do
    table.sort(chain,function(a,b) return a.depth<b.depth end)
    local linear=#chain>=2
    for i=2,#chain do if chain[i].bone.Parent~=chain[i-1].bone then linear=false;break end end
-   if linear and chain[1].bone.Parent:IsA("Bone") then table.insert(record.arcChains,chain) end
+   if linear and chain[1].bone.Parent:IsA("Bone") then
+    local p=body.CFrame:PointToObjectSpace(owner.Position)
+    local group=chain[1].group or chain[1].tail
+    table.insert(record.arcChains,{bones=chain,side=if p.X<0 then -1 else 1,upper=group>2,group=group})
+   end
   end
+  table.sort(record.arcChains,function(a,b) return a.group<b.group end)
  end
  local forward,up,right=body.CFrame.LookVector,body.CFrame.UpVector,body.CFrame.RightVector
  local growth=math.clamp((s.kaguneClickGrow or 60)/100,0,1)
  local strength=math.clamp((s.kaguneClickForce or 145)/145,.15,1.52)
- for _,chain in ipairs(record.arcChains) do
+ for _,entry in ipairs(record.arcChains) do
+  local chain=entry.bones
   local first=chain[1]
-  local group=first.group or first.tail
-  local delay=(group-1)%4*.025
+  local delay=(entry.group-1)%4*.018
   local x=math.clamp((progress-delay)/(1-delay),0,1)
-  local blend=smoothstep(x/.25)*(1-smoothstep((x-.56)/.44))
+  local blend=smoothstep(x/.30)*(1-smoothstep((x-.57)/.43))
   blend=math.clamp(blend*strength,0,1)
   if blend<.00001 then continue end
   local root=first.bone.Parent.TransformedWorldCFrame
@@ -584,15 +589,22 @@ local function rinkakuCurves(record,body,progress,s)
    lengths[i+1]=length
   end
   if length<.001 then continue end
-  local side=if first.side~=0 then first.side else 1
-  local upper=if group>2 then 1 else -1
-  local reach=length*(1+growth*.65)
+  -- Separate ornamental arcs: upper pair rises, lower pair opens sideways.
+  -- Root remains fixed; no physics, collision, targeting or gameplay effects.
+  local side=entry.side
+  local upper=entry.upper
+  local reach=length*(.65+growth*.35)
+  local span=length*(if upper then .63 else .49)
+  local lift=length*(if upper then .66 else .24)
+  local endY=length*(if upper then .16 else -.18)
+  local p0=root.Position
+  local p1=p0+right*(side*span)+up*lift-forward*(length*.08)
+  local p2=p0+right*(side*span*1.12)+up*(lift*.85)+forward*(reach*.65)
+  local p3=p0+right*(side*length*.17)+up*endY+forward*reach
   for i=2,#idle do
    local t=lengths[i]/length
-   local curve=root.Position
-    +forward*(reach*t)
-    +right*(side*length*(.12*math.sin(math.pi*t)+.12*t))
-    +up*(length*(.24*math.sin(math.pi*t)+upper*.13*t))
+   local u=1-t
+   local curve=p0*(u*u*u)+p1*(3*u*u*t)+p2*(3*u*t*t)+p3*(t*t*t)
    positions[i]=idle[i].Position:Lerp(curve,blend)
   end
   local parent=root
