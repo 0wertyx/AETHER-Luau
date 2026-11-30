@@ -733,7 +733,7 @@ local function visualsHub(a,kind,ui)
     if item.name=="Kagune" then
      ed:title("CHARACTER OUTFIT")
      ed:control("kaguneOutfit")
-     ed:note("Local costume overlay. Original restores your own avatar.",44)
+     ed:note("Use texture IDs from ShirtTemplate / PantsTemplate in Studio. Empty IDs keep your own clothing; Original restores it.",58)
      ed:title("KAGUNE FX")
      ed:group("Kagune FX",{kaguneOutfit=true})
     end

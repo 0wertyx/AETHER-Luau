@@ -23,76 +23,44 @@ local function segment(p,a,b,thick)
  local cf=CFrame.lookAt((a+b)*.5,b)
  p.CFrame=if round then cf*CFrame.Angles(0,math.pi/2,0) else cf
 end
--- Local costume overlay; no changes to the player's original clothing or rig.
-local outfits={
- ["Kaneki (Anteiku)"]={top="F1F0EC",pants="202126",outer="282B30",accent="DEDCE0",style="apron"},
- ["Kaneki (Awakened)"]={top="17191D",pants="16171B",outer="282A30",accent="B9B7BF",style="jacket"},
- ["Haise Sasaki"]={top="ECEBED",pants="23252A",outer="D4D5D8",accent="262831",style="coat"},
- ["Kaneki (Half Kakuja)"]={top="1B1C21",pants="24252A",outer="27252D",accent="672033",style="jacket"},
- ["Kaneki (Black Reaper)"]={top="222329",pants="16171C",outer="17181D",accent="D6D6DB",style="coat"},
- ["Kaneki (Post Dragon)"]={top="F3F0EC",pants="25252B",outer="E4E0DD",accent="81394D",style="coat"}
-}
+-- Classic clothing textures, local only; restore only our own edits.
+local outfitKeys={["Kaneki (Anteiku)"]="Anteiku",["Kaneki (Awakened)"]="Awakened",["Haise Sasaki"]="Haise",["Kaneki (Half Kakuja)"]="Mukade",["Kaneki (Black Reaper)"]="Reaper",["Kaneki (Post Dragon)"]="Dragon"}
 function A:clearOutfit()
- if self.outfit and self.outfit.folder then self.outfit.folder:Destroy() end
+ local f=self.outfit
  self.outfit=nil
-end
-local function outfitPart(f,name,limb,relative,size,color,angle)
- if not limb or not limb:IsA("BasePart") then return end
- local p=part(f.folder,name,Vector3.one,Enum.PartType.Block,false)
- p.Color=U.hex(color);p.Transparency=0
- table.insert(f.pieces,{p=p,limb=limb,relative=relative,size=size,angle=angle or CFrame.identity})
-end
-function A:stepOutfit(char,s)
- local selection=s.kaguneOutfit or "Original"
- local def=outfits[selection]
- if not char or self.peer or not s.wings or s.wingStyle~="Kagune" or not def then self:clearOutfit();return end
- if self.outfit and (self.outfit.char~=char or self.outfit.name~=selection or not self.outfit.folder.Parent) then self:clearOutfit() end
- if not self.outfit then
-  local f={name=selection,char=char,pieces={},folder=Instance.new("Folder")}
-  f.folder.Name="AetherKaguneOutfit";f.folder.Parent=self.parent;self.outfit=f
-  local torso=char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")
-  local lower=char:FindFirstChild("LowerTorso") or torso
-  local function add(name,limb,rel,sz,c,angle) outfitPart(f,name,limb,rel,sz,c,angle) end
-  -- Thin costume shells follow individual R6/R15 body segments.
-  for _,name in ipairs({"Torso","UpperTorso","LowerTorso","Left Arm","Right Arm","LeftUpperArm","RightUpperArm","LeftLowerArm","RightLowerArm","Left Leg","Right Leg","LeftUpperLeg","RightUpperLeg","LeftLowerLeg","RightLowerLeg","LeftFoot","RightFoot"}) do
-   local limb=char:FindFirstChild(name)
-   if limb and limb:IsA("BasePart") then
-    local isLeg=name:find("Leg",1,true) or name:find("Foot",1,true)
-    local isArm=name:find("Arm",1,true)
-    local color=if isLeg then def.pants elseif isArm then def.outer elseif name=="LowerTorso" then def.pants else def.top
-    local height=if name=="Left Arm" or name=="Right Arm" then .88 else .98
-    local offset=if height<.98 then (1-height)*.5 else 0
-    add("Cloth_"..name,limb,Vector3.new(0,offset,0),Vector3.new(1.025,height,1.025),color)
-   end
-  end
-  if torso then
-   local long=def.style=="coat"
-   local apron=def.style=="apron"
-   local front=-.525
-   if apron then
-    add("Apron",torso,Vector3.new(0,-.14,front),Vector3.new(.78,.74,.045),def.outer)
-    for _,side in ipairs({-1,1}) do add("ApronStrap",torso,Vector3.new(side*.26,.29,front),Vector3.new(.09,.41,.045),def.outer) end
-   else
-    for _,side in ipairs({-1,1}) do
-     add("JacketPanel",torso,Vector3.new(side*.34,0,front),Vector3.new(.30,.98,.065),def.outer)
-     add("Lapel",torso,Vector3.new(side*.22,.27,front-.04),Vector3.new(.14,.40,.045),def.outer,CFrame.Angles(0,0,-side*.31))
-     if long then
-      add("CoatBack",torso,Vector3.new(side*.25,0,.525),Vector3.new(.50,.98,.06),def.outer)
-      add("CoatTail",lower,Vector3.new(side*.29,-.78,.53),Vector3.new(.51,1.36,.065),def.outer,CFrame.Angles(.12,0,side*.055))
-      add("CoatFrontTail",lower,Vector3.new(side*.42,-.65,-.51),Vector3.new(.22,1.10,.065),def.outer,CFrame.Angles(-.08,0,side*.04))
-     end
-    end
-    add("Collar",torso,Vector3.new(0,.39,front-.025),Vector3.new(.30,.13,.04),"F4F3F1")
-    add("Tie",torso,Vector3.new(0,.13,front-.04),Vector3.new(.09,.42,.04),def.accent)
-   end
-   add("Waistband",lower,Vector3.new(0,-.25,-.535),Vector3.new(.92,.10,.045),def.accent)
+ if not f then return end
+ for _,r in ipairs(f.changes) do
+  local o=r.object
+  if o.Parent then
+   if r.created then o:Destroy()
+   elseif o[r.property]==r.applied then o[r.property]=r.original end
   end
  end
- for _,r in ipairs(self.outfit.pieces) do
-  if r.limb.Parent then
-   local size=r.limb.Size
-   r.p.Size=Vector3.new(math.max(.025,size.X*r.size.X),math.max(.025,size.Y*r.size.Y),math.max(.025,size.Z*r.size.Z))
-   r.p.CFrame=r.limb.CFrame*CFrame.new(size*r.relative)*r.angle
+end
+function A:stepOutfit(char,s)
+ local prefix=outfitKeys[s.kaguneOutfit or "Original"]
+ if not char or self.peer or not s.wings or s.wingStyle~="Kagune" or not prefix then
+  if self.outfit then self:clearOutfit() end
+  return
+ end
+ local shirt=s["kaguneShirt"..prefix] or ""
+ local pants=s["kagunePants"..prefix] or ""
+ local key=prefix..":"..shirt..":"..pants
+ local f=self.outfit
+ if f and (f.char~=char or f.key~=key) then self:clearOutfit();f=nil end
+ if not f then
+  f={char=char,key=key,changes={}};self.outfit=f
+  for _,item in ipairs({{"Shirt","ShirtTemplate",shirt},{"Pants","PantsTemplate",pants}}) do
+   if item[3]=="" then continue end
+   local o=char:FindFirstChildOfClass(item[1])
+   local created=o==nil
+   if created then o=Instance.new(item[1]) end
+   local property=item[2]
+   local original=o[property]
+   local applied="rbxassetid://"..item[3]
+   o[property]=applied
+   if created then o.Name="AetherOutfit"..item[1];o.Parent=char end
+   table.insert(f.changes,{object=o,property=property,original=original,applied=applied,created=created})
   end
  end
 end
@@ -148,6 +116,20 @@ function A:bind(char,body,head,s)
   return mesh
  end
  self.meshWing=attachMesh(wd,wt);self.meshHalo=attachMesh(hd,ht)
+ if self.meshWing and self.meshWing.def.kind=="kagune" and not self.preview and not self.peer then
+  local input=game:GetService("UserInputService")
+  self.scope:on(input.InputBegan,function(key,processed)
+   if processed or key.UserInputType~=Enum.UserInputType.MouseButton1 or input:GetFocusedTextBox() or game:GetService("GuiService").MenuIsOpen then return end
+   local cfg=self.bindSettings
+   local mesh=self.meshWing
+   local hum=char:FindFirstChildOfClass("Humanoid")
+   if not cfg or not cfg.kaguneClickMotion or cfg.reduce or not mesh or not hum or hum.Health<=0 or not mesh.form or mesh.form.reveal<.99 then return end
+   local now=os.clock()
+   local duration=math.clamp((cfg.kaguneClickMs or 650)/1000,.35,1.5)
+   if mesh.flourishAt and now-mesh.flourishAt<duration then return end
+   mesh.flourishAt=now;mesh.flourishSide=-(mesh.flourishSide or -1);mesh.flourishDuration=duration
+  end)
+ end
  if s.neon then self.highlight=U.new("Highlight",{Name="Neon",Adornee=char,DepthMode=Enum.HighlightDepthMode.Occluded},self.root) end
  if not self.preview and (s.neon or s.aura or s.trail) then
   local a=self.scope:add(U.new("Attachment",{Name="AetherEmitter",Position=Vector3.new(0,.5,.5)},body))

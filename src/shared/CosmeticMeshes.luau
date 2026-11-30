@@ -599,7 +599,13 @@ function M.step(record,char,body,head,s,time,walk,allowKaguneFx)
     local unfold=if form then smoothstep((age-.37-(r.tail%4)*.025-math.min(r.seg*.012,.12))/.37) else 1
     local curl=(1-unfold)*math.min(.65,.17+r.seg*.065)
     local settle=if form and age>.65 and age<1 then math.sin((age-.65)*math.pi*7)*(.09*(1-age)) else 0
-    tf=CFrame.Angles(curl+math.sin(q)*amp*unfold+settle,math.cos(q+r.tail)*amp*.72*unfold,math.sin(q*2)*amp*.23*unfold)
+    local flourish=0
+    if allowKaguneFx and s.kaguneClickMotion and record.flourishAt then
+     local x=math.clamp((now-record.flourishAt)/(record.flourishDuration or .65)-math.min(.10,r.seg*.008),0,1)
+     flourish=math.sin(math.pi*x)^2*(record.flourishSide or 1)
+    end
+    local bend=flourish*math.min(.22,.065+r.seg*.012)*(if stage==4 then .35 else 1)
+    tf=CFrame.Angles(curl+math.sin(q)*amp*unfold+settle+bend*.55,math.cos(q+r.tail)*amp*.72*unfold+bend,math.sin(q*2)*amp*.23*unfold+bend*.38)
    elseif halo then
     local index=r.ring or r.depth
     local q=phase+index*1.35
