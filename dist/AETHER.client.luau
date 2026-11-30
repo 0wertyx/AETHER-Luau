@@ -150,7 +150,7 @@ function A:bind(char,body,head,s)
    if not cfg or not cfg.kaguneClickMotion or cfg.reduce or not mesh or not hum or hum.Health<=0 or not mesh.form or mesh.form.reveal<.99 then return end
    local now=os.clock()
    local duration=math.clamp((cfg.kaguneClickMs or 520)/1000,.35,1.5)
-   if mesh.flourishAt and now-mesh.flourishAt<duration then return end
+   if mesh.flourishAt and now-mesh.flourishAt<(mesh.flourishDuration or duration) then return end
    mesh.flourishAt=now;mesh.flourishSide=-(mesh.flourishSide or -1);mesh.flourishDuration=duration
    mesh.flourishIndex=(mesh.flourishIndex or 0)%math.max(1,#mesh.parts)+1
   end)
@@ -3602,13 +3602,20 @@ local function rinkakuCurves(record,body,progress,s)
  local forward,up,right=body.CFrame.LookVector,body.CFrame.UpVector,body.CFrame.RightVector
  local growth=math.clamp((s.kaguneClickGrow or 60)/100,0,1)
  local strength=math.clamp((s.kaguneClickForce or 145)/145,.15,1.52)
- for _,entry in ipairs(record.arcChains) do
+ local count=#record.arcChains
+ if count==0 then return end
+ local order=if count==4 then {3,1,4,2} else nil
+ local slot=((record.flourishIndex or 1)-1)%count+1
+ local selected=if order then order[slot] else slot
+ for index,entry in ipairs(record.arcChains) do
+  if index~=selected then continue end
   local chain=entry.bones
   local first=chain[1]
-  local delay=(entry.group-1)%4*.018
-  local x=math.clamp((progress-delay)/(1-delay),0,1)
-  local blend=smoothstep(x/.30)*(1-smoothstep((x-.57)/.43))
-  blend=math.clamp(blend*strength,0,1)
+  local x=math.clamp(progress,0,1)
+  local gather=smoothstep(x/.18)*(1-smoothstep((x-.18)/.17))
+  local open=smoothstep((x-.15)/.27)
+  local recover=smoothstep((x-.52)/.48)
+  local blend=math.clamp((.38*gather+open*(1-recover))*strength,0,1)
   if blend<.00001 then continue end
   local root=first.bone.Parent.TransformedWorldCFrame
   local idle={root};local positions={root.Position};local lengths={0}
@@ -3629,9 +3636,10 @@ local function rinkakuCurves(record,body,progress,s)
   local lift=length*(if upper then .66 else .24)
   local endY=length*(if upper then .16 else -.18)
   local p0=root.Position
-  local p1=p0+right*(side*span)+up*lift-forward*(length*.08)
-  local p2=p0+right*(side*span*1.12)+up*(lift*.85)+forward*(reach*.65)
-  local p3=p0+right*(side*length*.17)+up*endY+forward*reach
+  local settle=math.sin(math.pi*recover)*.12
+  local p1=p0+right*(side*span*(1+.25*gather))+up*(lift+length*.16*gather)-forward*(length*.08)
+  local p2=p0+right*(side*span*(1.12+.22*gather))+up*(lift*.85+length*.16*gather)+forward*(reach*(.32+.33*open))
+  local p3=p0+right*(side*length*(.17+.25*gather))+up*(endY+length*(.24*gather+settle))+forward*(reach*(.32+.68*open))
   for i=2,#idle do
    local t=lengths[i]/length
    local u=1-t
@@ -7843,7 +7851,7 @@ def("Kagune FX","kaguneShirtHaise","Haise Sasaki · Shirt texture ID","asset",""
 def("Kagune FX","kaguneShirtMukade","Kaneki (Half Kakuja) · Shirt texture ID","asset","");def("Kagune FX","kagunePantsMukade","Kaneki (Half Kakuja) · Pants texture ID","asset","")
 def("Kagune FX","kaguneShirtReaper","Kaneki (Black Reaper) · Shirt texture ID","asset","");def("Kagune FX","kagunePantsReaper","Kaneki (Black Reaper) · Pants texture ID","asset","")
 def("Kagune FX","kaguneShirtDragon","Kaneki (Post Dragon) · Shirt texture ID","asset","");def("Kagune FX","kagunePantsDragon","Kaneki (Post Dragon) · Pants texture ID","asset","")
-toggle("Kagune FX","kaguneClickMotion","Mouse 1 cosmetic flourish",true);range("Kagune FX","kaguneClickMs","Flourish duration (ms)",520,350,1500);range("Kagune FX","kaguneClickGrow","Flourish extension %",60,0,100);range("Kagune FX","kaguneClickForce","Flourish intensity %",145,20,220)
+toggle("Kagune FX","kaguneClickMotion","Mouse 1 cosmetic flourish",true);range("Kagune FX","kaguneClickMs","Flourish duration (ms)",780,350,1500);range("Kagune FX","kaguneClickGrow","Flourish extension %",60,0,100);range("Kagune FX","kaguneClickForce","Flourish intensity %",145,20,220)
 choice("Kagune FX","kaguneStage","Kagune stage","Rinkaku",{"Rinkaku","Half Kakuja","Post Dragon"});toggle("Kagune FX","kaguneTransform","Activation gesture and RC formation",true);range("Kagune FX","kaguneTransformMs","Transformation duration (ms)",2200,800,3000);toggle("Kagune FX","kaguneGesture","Finger crack gesture",true);toggle("Kagune FX","kaguneMask","Mukade mask",true)
 toggle("Kagune FX","kaguneFx","RC anime effects",true);color("Kagune FX","kaguneFxA","RC energy color","FF254D");color("Kagune FX","kaguneFxB","RC mist color","20020B");range("Kagune FX","kaguneFxRate","RC particle density %",80,0,150);range("Kagune FX","kaguneFxGlow","RC glow intensity %",75,0,100);range("Kagune FX","kaguneFxTrail","RC trail intensity %",70,0,100);toggle("Kagune FX","kaguneFxPulse","RC energy pulse",true);toggle("Kagune FX","kaguneFxBurst","RC activation burst",true)
 toggle("Halos","halo","Show halo",false);choice("Halos","haloStyle","Orbit form","Ring",{"Ring","Classic Ring","Binary","Crown","Aether Crown","Spiral","Starfall","Lunar","Orbitals","Prism","Eclipse","Comet","Hexagon","Octagon","Star","Double Diamond","Void","Celestial","Stellaris","Cosmic","Cluster Halo","Fallen Fragments","Manji (卍)"});range("Halos","haloRadius","Radius %",88,45,175);range("Halos","haloHeight","Height above head %",105,55,220);range("Halos","haloSpin","Orbit speed %",75,0,200);color("Halos","haloColor","Halo color","FFB4D6");toggle("Halos","haloRainbow","Prismatic halo",false);choice("Halos","haloDetail","Halo geometry detail","High",{"Balanced","High","Ultra"});toggle("Halos","haloWalk","Walking halo reaction",true);range("Halos","haloGlow","Halo glow %",75,0,100)

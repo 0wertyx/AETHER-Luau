@@ -571,13 +571,20 @@ local function rinkakuCurves(record,body,progress,s)
  local forward,up,right=body.CFrame.LookVector,body.CFrame.UpVector,body.CFrame.RightVector
  local growth=math.clamp((s.kaguneClickGrow or 60)/100,0,1)
  local strength=math.clamp((s.kaguneClickForce or 145)/145,.15,1.52)
- for _,entry in ipairs(record.arcChains) do
+ local count=#record.arcChains
+ if count==0 then return end
+ local order=if count==4 then {3,1,4,2} else nil
+ local slot=((record.flourishIndex or 1)-1)%count+1
+ local selected=if order then order[slot] else slot
+ for index,entry in ipairs(record.arcChains) do
+  if index~=selected then continue end
   local chain=entry.bones
   local first=chain[1]
-  local delay=(entry.group-1)%4*.018
-  local x=math.clamp((progress-delay)/(1-delay),0,1)
-  local blend=smoothstep(x/.30)*(1-smoothstep((x-.57)/.43))
-  blend=math.clamp(blend*strength,0,1)
+  local x=math.clamp(progress,0,1)
+  local gather=smoothstep(x/.18)*(1-smoothstep((x-.18)/.17))
+  local open=smoothstep((x-.15)/.27)
+  local recover=smoothstep((x-.52)/.48)
+  local blend=math.clamp((.38*gather+open*(1-recover))*strength,0,1)
   if blend<.00001 then continue end
   local root=first.bone.Parent.TransformedWorldCFrame
   local idle={root};local positions={root.Position};local lengths={0}
@@ -598,9 +605,10 @@ local function rinkakuCurves(record,body,progress,s)
   local lift=length*(if upper then .66 else .24)
   local endY=length*(if upper then .16 else -.18)
   local p0=root.Position
-  local p1=p0+right*(side*span)+up*lift-forward*(length*.08)
-  local p2=p0+right*(side*span*1.12)+up*(lift*.85)+forward*(reach*.65)
-  local p3=p0+right*(side*length*.17)+up*endY+forward*reach
+  local settle=math.sin(math.pi*recover)*.12
+  local p1=p0+right*(side*span*(1+.25*gather))+up*(lift+length*.16*gather)-forward*(length*.08)
+  local p2=p0+right*(side*span*(1.12+.22*gather))+up*(lift*.85+length*.16*gather)+forward*(reach*(.32+.33*open))
+  local p3=p0+right*(side*length*(.17+.25*gather))+up*(endY+length*(.24*gather+settle))+forward*(reach*(.32+.68*open))
   for i=2,#idle do
    local t=lengths[i]/length
    local u=1-t
