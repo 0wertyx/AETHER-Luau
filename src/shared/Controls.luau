@@ -937,11 +937,18 @@ function UI.new(app,gui,scope)
      end
      deleteConfirm=nil
      local name=input.Text:match("^%s*(.-)%s*$")
+     if op=="create" and name=="" and selected then name=selected end
+     if op=="create" and app.bank.profiles[name] and name~=selected then
+      error(tr("Name already used. Select it first or enter a new name.","Имя занято. Выбери этот профиль или введи новое имя."),0)
+     end
+     if (op=="rename" or op=="duplicate") and app.bank.profiles[name] and not (op=="rename" and name==selected) then
+      error(tr("Name already used. Enter a new name.","Имя занято. Введи новое имя."),0)
+     end
      app.store:profile(op,selected,name)
      input.Text=app.configSelection or ""
     end)
    end
-   for i,item in {{"Load","Загрузить","load"},{"Save new","Создать","create"},{"Update","Обновить","update"},{"Rename","Переименовать","rename"},{"Duplicate","Копировать","duplicate"},{"Delete","Удалить","delete"}} do
+   for i,item in {{"Load","Загрузить","load"},{"Save","Сохранить","create"},{"Update","Обновить","update"},{"Rename","Переименовать","rename"},{"Duplicate","Копировать","duplicate"},{"Delete","Удалить","delete"}} do
     local col=(i-1)%2;local row=math.floor((i-1)/2)
     local button=btn(record,item[1],item[2],103+row*31,function() profile(item[3]) end)
     button.Position=UDim2.new(col*.5,if col==0 then 8 else 2,0,103+row*31)

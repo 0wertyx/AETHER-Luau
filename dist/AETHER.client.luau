@@ -1477,11 +1477,18 @@ function UI.new(app,gui,scope)
      end
      deleteConfirm=nil
      local name=input.Text:match("^%s*(.-)%s*$")
+     if op=="create" and name=="" and selected then name=selected end
+     if op=="create" and app.bank.profiles[name] and name~=selected then
+      error(tr("Name already used. Select it first or enter a new name.","Имя занято. Выбери этот профиль или введи новое имя."),0)
+     end
+     if (op=="rename" or op=="duplicate") and app.bank.profiles[name] and not (op=="rename" and name==selected) then
+      error(tr("Name already used. Enter a new name.","Имя занято. Введи новое имя."),0)
+     end
      app.store:profile(op,selected,name)
      input.Text=app.configSelection or ""
     end)
    end
-   for i,item in {{"Load","Загрузить","load"},{"Save new","Создать","create"},{"Update","Обновить","update"},{"Rename","Переименовать","rename"},{"Duplicate","Копировать","duplicate"},{"Delete","Удалить","delete"}} do
+   for i,item in {{"Load","Загрузить","load"},{"Save","Сохранить","create"},{"Update","Обновить","update"},{"Rename","Переименовать","rename"},{"Duplicate","Копировать","duplicate"},{"Delete","Удалить","delete"}} do
     local col=(i-1)%2;local row=math.floor((i-1)/2)
     local button=btn(record,item[1],item[2],103+row*31,function() profile(item[3]) end)
     button.Position=UDim2.new(col*.5,if col==0 then 8 else 2,0,103+row*31)
@@ -8602,8 +8609,19 @@ end
 function Store:profile(op,n,newName)
  local a=self.app;local b=S.copy(a.bank)
  if op=="create" or op=="rename" or op=="duplicate" then
-  assert(type(newName)=="string" and #newName>0 and #newName<=48 and not newName:find("%c") and not newName:match("^@") and newName:match("%S"),"Invalid profile name")
-  assert(not b.profiles[newName],"Profile already exists")
+  if type(newName)~="string" or #newName==0 or #newName>48 or not utf8.len(newName) or newName:find("%c") or newName:match("^@") or not newName:match("%S") then
+   error("Enter a valid profile name (1–48 bytes).",0)
+  end
+  if b.profiles[newName] then
+   if op=="create" and newName==n then
+    -- Saving the selected profile again is an update, not a duplicate.
+    op="update"
+   elseif op=="rename" and newName==n then
+    self.status="Profile name unchanged";return true
+   else
+    error("Name already used. Select that profile to update it, or choose another name.",0)
+   end
+  end
  end
  if op~="create" then assert(n and b.profiles[n],"Select a saved profile") end
  if op=="load" then
