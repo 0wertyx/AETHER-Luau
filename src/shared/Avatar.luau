@@ -107,6 +107,8 @@ function A:clear()
  self:clearOutfit()
  if self.meshWing and self.meshWing.release then self.meshWing.release() end
  if self.meshHalo and self.meshHalo.release then self.meshHalo.release() end
+ if self.meshMask and self.meshMask.release then self.meshMask.release() end
+ self.meshMask=nil
  if self.scope then self.scope:clear();self.scope=nil end
  self.root=nil;self.highlight=nil;self.emitter=nil;self.trail=nil;self.light=nil;self.neonEnergy=0;self.neonHP=nil
  self.meshWing=nil;self.meshHalo=nil;self.meshWingTemplate=nil;self.meshHaloTemplate=nil;self.meshStatus=nil
@@ -119,13 +121,13 @@ function A:add(partInstance)
  return partInstance
 end
 function A:bind(char,body,head,s)
- local wd,wt,ws=Meshes.template(if char and body and head and s.wings then s.wingStyle else nil,"wing")
+ local wd,wt,ws=Meshes.template(if char and body and head and s.wings then s.wingStyle else nil,"wing",s.kaguneStage)
  local hd,ht,hs=Meshes.template(if char and body and head and s.halo then s.haloStyle else nil,"halo")
  local status=if ws and hs then ws.." / "..hs else ws or hs
  local sameTemplates=self.meshWingTemplate==wt and self.meshHaloTemplate==ht
  if self.bindSettings==s and self.bindBody==body and self.bindHead==head and sameTemplates and (not self.root or self.root.Parent) then self.meshStatus=status;return end
  local wdetail=s.wingDetail or "High";local hdetail=s.haloDetail or "High"
- local key=table.concat({tostring(s.wings),s.wingStyle,wdetail,
+ local key=table.concat({tostring(s.wings),s.wingStyle,wdetail,if s.wingStyle=="Kagune" then (s.kaguneStage or "Rinkaku") else "",
   tostring(s.halo),s.haloStyle,hdetail,tostring(s.neon),tostring(s.aura),tostring(s.trail)},"/")
  if not (char and body and head) or not(s.wings or s.halo or s.neon or s.aura or s.trail or s.redDiamond or s.blueDiamond) then
   if self.root then self:clear() end
@@ -189,6 +191,13 @@ function A:step(char,s,t)
  if s.reduce then walk=0 end
  if self.meshWing then Meshes.step(self.meshWing,char,body,head,s,time,walk,not self.preview and not self.peer) end
  if self.meshHalo then Meshes.step(self.meshHalo,char,body,head,s,time,walk) end
+ if self.meshWing and s.wings and s.wingStyle=="Kagune" and s.kaguneStage=="Half Kakuja" and s.kaguneMask~=false then
+  if not self.meshMask then
+   local def,template=Meshes.template("Kagune Mask","mask")
+   if template then self.meshMask=Meshes.clone(template,def,self.root) end
+  end
+  if self.meshMask then Meshes.stepMask(self.meshMask,head,s,self.meshWing.form and self.meshWing.form.reveal or 1) end
+ elseif self.meshMask then self.meshMask.model:Destroy();self.meshMask=nil end
  -- Red above the raised hand, blue below the opposite hand. Independent timers
  -- preserve opposite rotation and allow either effect to be toggled on its own.
  for index,key in {"redDiamond","blueDiamond"} do

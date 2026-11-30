@@ -2,7 +2,10 @@
 local AS=game:GetService("AssetService")
 local M={}
 M.assets={
- Kagune={meshes={117933271242857,122627311431805,110410381876737,95203210976821},textures={120936962721821,111975064885934},slots={1,1,2,2},kind="kagune"},
+ ["Kagune"]={meshes={129868657734746,75312110065806,131450973705030,133941915386209},textures={99178896150366},emission=122110082826653,kind="kagune",authored=true,allowStatic=true,offsets={{-1.8973,-0.70398,-0.57608},{1.83113,-1.11727,-0.62826},{-1.88025,1.3866,-0.60255},{2.01819,1.14889,-0.3867}}},
+ ["Kagune Mukade"]={meshes={86330851260493,76457628199305,125610582987625,112796793334105,122838038110048,115687350495526},textures={129144329469814},emission=79878907708992,kind="kagune",authored=true,allowStatic=true,offsets={{1.60838,-0.88185,-0.57467},{2.48068,1.28112,-0.94678},{-2.33476,1.81139,-0.70942},{1.7771,-0.51626,-0.57719},{-1.77955,-0.50709,-0.57719},{-1.60828,-0.87532,-0.57467}}},
+ ["Kagune Post Dragon"]={meshes={116513688483733,106313838703646,101138186033999,131916874378411,112904307696792,108476798178941,115219764860333,82496376851229,89981237605139,81963437471406,86233726507018,126449651037019,72115583579685,100941479829663,91363262777037},textures={110123455447272},emission=103911465238070,kind="kagune",authored=true,allowStatic=true,offsets={{3.475,0.27,-0.28125},{2.9425,1.06821,-1.39895},{2.64,0.91,0.5144},{3.14651,2.28414,-1.04589},{2.66805,0.05864,-1.72894},{1.86617,-0.68535,-1.5288},{1.02,3.21,-1.0524},{-2.64,0.91,0.5144},{-3.475,0.27,-0.28125},{-3.14651,2.28414,-1.04589},{-2.9425,1.06821,-1.39895},{-2.66805,0.05864,-1.72894},{-1.86617,-0.68535,-1.5288},{-1.02,3.21,-1.0524},{0,0.71456,0.47082}}},
+ ["Kagune Mask"]={meshes={81720617833816},textures={123438492266533},emission=107518152744503,kind="mask",authored=true,allowStatic=true,offsets={{-0.25677,0.37513,0.80407}}},
  Seraphim={meshes={112388478349946,101993062718322,118001768610371},textures={93388763384369,139512593285820,123029710775444},kind="wing"},
  Astral={meshes={72173636306529,122392467471000,108501447915612},textures={96795876133551,82904280335342,84812853778034},kind="wing"},
  Celestial={meshes={91719470021815,128301832817466,77837394673643},textures={128898274773035,123504209228870,77812877126251},kind="halo"},
@@ -127,9 +130,22 @@ local function request(def)
     end
     local anchor=Vector3.zero
     if def.kind=="kagune" then anchor=Vector3.new((i%2==0 and 1 or -1)*.12,i<=2 and .08 or -.08,0) end
-    part.CFrame=CFrame.new(anchor-base)
+    if def.offsets then
+     local v=def.offsets[i];part.CFrame=CFrame.new(v[1],v[2],v[3])
+    else part.CFrame=CFrame.new(anchor-base) end
     part.Color=Color3.new(1,1,1)
-    part.TextureID=if def.tint then "" else "rbxassetid://"..tostring(def.textures[def.slots and def.slots[i] or i])
+    local tex=def.textures[if def.slots then def.slots[i] elseif def.authored then 1 else i]
+    part.TextureID=if def.tint then "" else "rbxassetid://"..tostring(tex)
+    if def.authored and def.emission then
+     local appearance=Instance.new("SurfaceAppearance")
+     local ok=pcall(function()
+      appearance.ColorMap="rbxassetid://"..tostring(tex)
+      appearance.EmissiveMaskContent=Content.fromAssetId(def.emission)
+      appearance.EmissiveStrength=.55
+      appearance.Parent=part
+     end)
+     if not ok then appearance:Destroy() end
+    end
    end
    model.WorldPivot=CFrame.identity
   end)
@@ -144,9 +160,13 @@ local function request(def)
  end)
  return e
 end
-function M.template(style,kind)
+function M.template(style,kind,stage)
+ if kind=="wing" and style=="Kagune" then
+  if stage=="Half Kakuja" then style="Kagune Mukade"
+  elseif stage=="Post Dragon" then style="Kagune Post Dragon" end
+ end
  local def=M.assets[if kind=="wing" and style=="Celestial" then "Celestial Wing" else style]
- if not def or (kind=="halo")~=(def.kind=="halo") then return nil,nil,nil end
+ if not def or not (def.kind==kind or (kind=="wing" and def.kind=="kagune")) then return nil,nil,nil end
  local e=request(def)
  return def,e.model,if e.error then "Mesh unavailable: "..def.name elseif e.loading then "Loading "..def.name.."..." else nil
 end
@@ -233,7 +253,7 @@ local function rcColor(value,fallback)
  return Color3.fromRGB(math.floor(n/65536)%256,math.floor(n/256)%256,n%256)
 end
 -- Stylized local forms; no combat, hitboxes, or character physics.
-local stages={Rinkaku=1,["Half Kakuja"]=2,["Full Kakuja"]=3,["Post Dragon"]=4}
+local stages={Rinkaku=1,["Half Kakuja"]=2,["Post Dragon"]=4}
 local function formPart(folder,name,glow)
  local p=Instance.new("Part");p.Name=name;p.Shape=Enum.PartType.Ball
  p.Anchored=true;p.CanCollide=false;p.CanTouch=false;p.CanQuery=false;p.CastShadow=false
@@ -259,7 +279,7 @@ local function beginForm(record,stage,now,animate,char)
    if record.form then releaseGesture(record.form) end
   end)
  end
- if stage>1 then
+ if stage>1 and not record.def.authored then
   local count=if stage==2 then 6 elseif stage==3 then 12 else 18
   for i=1,count do
    local shell=formPart(folder,"KakujaScale_"..i,false)
@@ -505,9 +525,9 @@ function M.step(record,char,body,head,s,time,walk,allowKaguneFx)
  local form,reveal,age
  if def.kind=="kagune" then
   form,reveal,age=formState(record,s,now,allowKaguneFx,char)
-  factor*=({1,1.12,1.26,1.43})[form.stage]
+  if not def.authored then factor*=({1,1.12,1.26,1.43})[form.stage] end
  end
- local scale=math.clamp(def.width/record.width0*factor,.05,20)
+ local scale=math.clamp((if def.authored then 1 else def.width/record.width0)*factor,.05,20)
  if (not record.lastScale or math.abs(record.lastScale-scale)>.0005) and (not record.scaleAt or now-record.scaleAt>=1/30 or not form or reveal==1) then
   model:ScaleTo(record.scale0*scale);record.lastScale=scale;record.lastTarget=nil;record.scaleAt=now
  end
@@ -568,7 +588,7 @@ function M.step(record,char,body,head,s,time,walk,allowKaguneFx)
    if def.kind=="kagune" then
     local q=phase+r.tail*1.37-r.seg*.58
     local stage=if form then form.stage else 1
-    local amp=(.025+r.seg*.013)*(1+move*.48)*motion*(1+(stage-1)*.24)
+    local amp=(.025+r.seg*.013)*(1+move*.48)*motion*(if stage==4 then .36 else 1+(stage-1)*.24)
     local unfold=if form then smoothstep((age-.37-(r.tail%4)*.025-math.min(r.seg*.012,.12))/.37) else 1
     local curl=(1-unfold)*math.min(.65,.17+r.seg*.065)
     local settle=if form and age>.65 and age<1 then math.sin((age-.65)*math.pi*7)*(.09*(1-age)) else 0
@@ -589,5 +609,11 @@ function M.step(record,char,body,head,s,time,walk,allowKaguneFx)
   r.bone.Transform=tf
  end
  rcStep(record,s,now,move,still,allowKaguneFx,char)
+end
+function M.stepMask(record,head,s,reveal)
+ local scale=math.clamp(head.Size.X/2,.5,2)
+ if record.lastScale~=scale then record.model:ScaleTo(record.scale0*scale);record.lastScale=scale end
+ record.model:PivotTo(head.CFrame*CFrame.Angles(0,math.pi,0))
+ for _,p in ipairs(record.parts) do p.Transparency=1-math.clamp(reveal or 1,0,1) end
 end
 return M
