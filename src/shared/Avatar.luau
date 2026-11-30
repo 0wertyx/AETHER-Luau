@@ -125,7 +125,7 @@ function A:bind(char,body,head,s)
    local hum=char:FindFirstChildOfClass("Humanoid")
    if not cfg or not cfg.kaguneClickMotion or cfg.reduce or not mesh or not hum or hum.Health<=0 or not mesh.form or mesh.form.reveal<.99 then return end
    local now=os.clock()
-   local duration=math.clamp((cfg.kaguneClickMs or 650)/1000,.35,1.5)
+   local duration=math.clamp((cfg.kaguneClickMs or 520)/1000,.35,1.5)
    if mesh.flourishAt and now-mesh.flourishAt<duration then return end
    mesh.flourishAt=now;mesh.flourishSide=-(mesh.flourishSide or -1);mesh.flourishDuration=duration
   end)

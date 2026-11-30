@@ -149,7 +149,7 @@ function A:bind(char,body,head,s)
    local hum=char:FindFirstChildOfClass("Humanoid")
    if not cfg or not cfg.kaguneClickMotion or cfg.reduce or not mesh or not hum or hum.Health<=0 or not mesh.form or mesh.form.reveal<.99 then return end
    local now=os.clock()
-   local duration=math.clamp((cfg.kaguneClickMs or 650)/1000,.35,1.5)
+   local duration=math.clamp((cfg.kaguneClickMs or 520)/1000,.35,1.5)
    if mesh.flourishAt and now-mesh.flourishAt<duration then return end
    mesh.flourishAt=now;mesh.flourishSide=-(mesh.flourishSide or -1);mesh.flourishDuration=duration
   end)
@@ -3564,8 +3564,22 @@ function M.step(record,char,body,head,s,time,walk,allowKaguneFx)
   form,reveal,age=formState(record,s,now,allowKaguneFx,char)
   if not def.authored then factor*=({1,1.12,1.26,1.43})[form.stage] end
  end
- local scale=math.clamp((if def.authored then 1 else def.width/record.width0)*factor,.05,20)
- if (not record.lastScale or math.abs(record.lastScale-scale)>.0005) and (not record.scaleAt or now-record.scaleAt>=1/30 or not form or reveal==1) then
+ -- A local, reversible cosmetic expansion. No character motion or collisions.
+ local stage=if form then form.stage else 1
+ local flourishProgress=1
+ local flourishActive=false
+ if def.kind=="kagune" and allowKaguneFx and s.kaguneClickMotion and not still and record.flourishAt and reveal and reveal>=.99 then
+  flourishProgress=math.clamp((now-record.flourishAt)/(record.flourishDuration or .52),0,1)
+  flourishActive=flourishProgress<1
+ end
+ if not flourishActive then record.flourishAt=nil end
+ local peak=math.sin(math.pi*flourishProgress)^2
+ local grow=math.clamp((s.kaguneClickGrow or 60)/100,0,1)
+ local expand=1+peak*grow
+ local scale=math.clamp((if def.authored then 1 else def.width/record.width0)*factor*expand,.05,20)
+ local finishing=record.wasFlourishing and not flourishActive
+ record.wasFlourishing=flourishActive
+ if (not record.lastScale or math.abs(record.lastScale-scale)>.0005 or finishing) and (not record.scaleAt or now-record.scaleAt>=1/30 or finishing) then
   model:ScaleTo(record.scale0*scale);record.lastScale=scale;record.lastTarget=nil;record.scaleAt=now
  end
  local dt=math.clamp(now-(record.motionClock or now),0,.1)
@@ -3630,12 +3644,14 @@ function M.step(record,char,body,head,s,time,walk,allowKaguneFx)
     local curl=(1-unfold)*math.min(.65,.17+r.seg*.065)
     local settle=if form and age>.65 and age<1 then math.sin((age-.65)*math.pi*7)*(.09*(1-age)) else 0
     local flourish=0
-    if allowKaguneFx and s.kaguneClickMotion and record.flourishAt then
-     local x=math.clamp((now-record.flourishAt)/(record.flourishDuration or .65)-math.min(.10,r.seg*.008),0,1)
+    if flourishActive then
+     local lag=math.min(.12,r.seg*.009)
+     local x=math.clamp((flourishProgress-lag)/(1-lag),0,1)
      flourish=math.sin(math.pi*x)^2*(record.flourishSide or 1)
     end
-    local bend=flourish*math.min(.22,.065+r.seg*.012)*(if stage==4 then .35 else 1)
-    tf=CFrame.Angles(curl+math.sin(q)*amp*unfold+settle+bend*.55,math.cos(q+r.tail)*amp*.72*unfold+bend,math.sin(q*2)*amp*.23*unfold+bend*.38)
+    local force=math.clamp((s.kaguneClickForce or 145)/100,.2,2.2)
+    local bend=flourish*force*math.min(.40,.12+r.seg*.022)*(if stage==4 then .28 else .8)
+    tf=CFrame.Angles(curl+math.sin(q)*amp*unfold+settle+bend*.75,math.cos(q+r.tail)*amp*.72*unfold+bend*1.35,math.sin(q*2)*amp*.23*unfold+bend*.65)
    elseif halo then
     local index=r.ring or r.depth
     local q=phase+index*1.35
@@ -7708,7 +7724,7 @@ def("Kagune FX","kaguneShirtHaise","Haise Sasaki · Shirt texture ID","asset",""
 def("Kagune FX","kaguneShirtMukade","Kaneki (Half Kakuja) · Shirt texture ID","asset","");def("Kagune FX","kagunePantsMukade","Kaneki (Half Kakuja) · Pants texture ID","asset","")
 def("Kagune FX","kaguneShirtReaper","Kaneki (Black Reaper) · Shirt texture ID","asset","");def("Kagune FX","kagunePantsReaper","Kaneki (Black Reaper) · Pants texture ID","asset","")
 def("Kagune FX","kaguneShirtDragon","Kaneki (Post Dragon) · Shirt texture ID","asset","");def("Kagune FX","kagunePantsDragon","Kaneki (Post Dragon) · Pants texture ID","asset","")
-toggle("Kagune FX","kaguneClickMotion","Mouse 1 cosmetic flourish",true);range("Kagune FX","kaguneClickMs","Flourish duration (ms)",650,350,1500)
+toggle("Kagune FX","kaguneClickMotion","Mouse 1 cosmetic flourish",true);range("Kagune FX","kaguneClickMs","Flourish duration (ms)",520,350,1500);range("Kagune FX","kaguneClickGrow","Flourish size boost %",60,0,100);range("Kagune FX","kaguneClickForce","Flourish intensity %",145,20,220)
 choice("Kagune FX","kaguneStage","Kagune stage","Rinkaku",{"Rinkaku","Half Kakuja","Post Dragon"});toggle("Kagune FX","kaguneTransform","Activation gesture and RC formation",true);range("Kagune FX","kaguneTransformMs","Transformation duration (ms)",2200,800,3000);toggle("Kagune FX","kaguneGesture","Finger crack gesture",true);toggle("Kagune FX","kaguneMask","Mukade mask",true)
 toggle("Kagune FX","kaguneFx","RC anime effects",true);color("Kagune FX","kaguneFxA","RC energy color","FF254D");color("Kagune FX","kaguneFxB","RC mist color","20020B");range("Kagune FX","kaguneFxRate","RC particle density %",80,0,150);range("Kagune FX","kaguneFxGlow","RC glow intensity %",75,0,100);range("Kagune FX","kaguneFxTrail","RC trail intensity %",70,0,100);toggle("Kagune FX","kaguneFxPulse","RC energy pulse",true);toggle("Kagune FX","kaguneFxBurst","RC activation burst",true)
 toggle("Halos","halo","Show halo",false);choice("Halos","haloStyle","Orbit form","Ring",{"Ring","Classic Ring","Binary","Crown","Aether Crown","Spiral","Starfall","Lunar","Orbitals","Prism","Eclipse","Comet","Hexagon","Octagon","Star","Double Diamond","Void","Celestial","Stellaris","Cosmic","Cluster Halo","Fallen Fragments","Manji (卍)"});range("Halos","haloRadius","Radius %",88,45,175);range("Halos","haloHeight","Height above head %",105,55,220);range("Halos","haloSpin","Orbit speed %",75,0,200);color("Halos","haloColor","Halo color","FFB4D6");toggle("Halos","haloRainbow","Prismatic halo",false);choice("Halos","haloDetail","Halo geometry detail","High",{"Balanced","High","Ultra"});toggle("Halos","haloWalk","Walking halo reaction",true);range("Halos","haloGlow","Halo glow %",75,0,100)
