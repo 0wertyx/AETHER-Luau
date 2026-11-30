@@ -152,6 +152,7 @@ function A:bind(char,body,head,s)
    local duration=math.clamp((cfg.kaguneClickMs or 520)/1000,.35,1.5)
    if mesh.flourishAt and now-mesh.flourishAt<duration then return end
    mesh.flourishAt=now;mesh.flourishSide=-(mesh.flourishSide or -1);mesh.flourishDuration=duration
+   mesh.flourishIndex=(mesh.flourishIndex or 0)%math.max(1,#mesh.parts)+1
   end)
  end
  if s.neon then self.highlight=U.new("Highlight",{Name="Neon",Adornee=char,DepthMode=Enum.HighlightDepthMode.Occluded},self.root) end
@@ -3232,7 +3233,15 @@ function M.clone(template,def,parent)
     local pos=model:GetPivot():PointToObjectSpace(o.WorldPosition)
     if math.abs(pos.X)>.04 then side=if pos.X<0 then -1 else 1 end
    end
-   table.insert(bones,{bone=o,seg=tonumber(seg) or depth,tail=tail,side=side,depth=depth,ring=tonumber(name:match("Ring_(%d+)")) or tonumber(name:match("(%d+)$"))})
+   local group=tail
+   if def.kind=="kagune" then
+    local owner=o:FindFirstAncestorWhichIsA("BasePart")
+    if owner then
+     group=tonumber(owner.Name:match("^Mesh_(%d+)$")) or tail
+     if side==0 then side=if model:GetPivot():PointToObjectSpace(owner.Position).X<0 then -1 else 1 end
+    end
+   end
+   table.insert(bones,{bone=o,seg=tonumber(seg) or depth,tail=tail,group=group,side=side,depth=depth,ring=tonumber(name:match("Ring_(%d+)")) or tonumber(name:match("(%d+)$"))})
   end
  end
  if #parts==0 then model:Destroy();return nil end
@@ -3526,6 +3535,10 @@ local function rcStep(record,s,now,move,still,allowed,char)
  local stage=record.form and record.form.stage or 1
  local boost=(1+.42*math.clamp(move or 0,0,1)+(if hum and hum.FloorMaterial==Enum.Material.Air then .15 else 0))*(1+(stage-1)*.16)
  local pulse=if s.kaguneFxPulse==false then 1 else .8+.2*math.sin(now*4.5)
+ if record.flourishAt and record.flourishDuration then
+  local x=math.clamp((now-record.flourishAt)/record.flourishDuration,0,1)
+  boost*=1+.55*math.sin(math.pi*x)^2
+ end
  local a=rcColor(s.kaguneFxA,"FF254D");local b=rcColor(s.kaguneFxB,"20020B")
  local palette=tostring(a).."/"..tostring(b)
  if rc.palette~=palette then
@@ -3575,7 +3588,7 @@ function M.step(record,char,body,head,s,time,walk,allowKaguneFx)
  if not flourishActive then record.flourishAt=nil end
  local peak=math.sin(math.pi*flourishProgress)^2
  local grow=math.clamp((s.kaguneClickGrow or 60)/100,0,1)
- local expand=1+peak*grow
+ local expand=1+peak*grow*.22
  local scale=math.clamp((if def.authored then 1 else def.width/record.width0)*factor*expand,.05,20)
  local finishing=record.wasFlourishing and not flourishActive
  record.wasFlourishing=flourishActive
@@ -3643,15 +3656,32 @@ function M.step(record,char,body,head,s,time,walk,allowKaguneFx)
     local unfold=if form then smoothstep((age-.37-(r.tail%4)*.025-math.min(r.seg*.012,.12))/.37) else 1
     local curl=(1-unfold)*math.min(.65,.17+r.seg*.065)
     local settle=if form and age>.65 and age<1 then math.sin((age-.65)*math.pi*7)*(.09*(1-age)) else 0
-    local flourish=0
+    -- Stylized animation of independently moving fantasy appendages.
+    -- No targets, collisions, damage, character displacement or server events.
+    local pitch,yaw,roll=0,0,0
     if flourishActive then
-     local lag=math.min(.12,r.seg*.009)
+     local group=r.group or r.tail
+     local count=math.max(1,#record.parts)
+     local selected=(record.flourishIndex or 1)-1
+     local distance=(group-1-selected)%count
+     local lag=math.min(.22,distance*.035+math.max(0,r.seg-1)*.009)
      local x=math.clamp((flourishProgress-lag)/(1-lag),0,1)
-     flourish=math.sin(math.pi*x)^2*(record.flourishSide or 1)
+     local envelope=math.sin(math.pi*x)^2
+     local wave=math.sin(2*math.pi*x)
+     local intensity=math.clamp((s.kaguneClickForce or 145)/100,.2,2.2)
+     local emphasis=if distance==0 then 1 elseif distance==1 then .60 else .25
+     local side=if r.side~=0 then r.side else (record.flourishSide or 1)
+     local weight=intensity*envelope*emphasis
+     if stage==4 then
+      -- Rigid-looking ornamental frames open rather than whip.
+      pitch=weight*.075; yaw=side*weight*.095;roll=side*weight*.12
+     elseif stage==2 then
+      pitch=weight*(.15+.12*wave);yaw=side*weight*.14;roll=side*weight*.08
+     else
+      pitch=weight*(.21+.18*wave);yaw=side*weight*.19;roll=weight*.10*wave
+     end
     end
-    local force=math.clamp((s.kaguneClickForce or 145)/100,.2,2.2)
-    local bend=flourish*force*math.min(.40,.12+r.seg*.022)*(if stage==4 then .28 else .8)
-    tf=CFrame.Angles(curl+math.sin(q)*amp*unfold+settle+bend*.75,math.cos(q+r.tail)*amp*.72*unfold+bend*1.35,math.sin(q*2)*amp*.23*unfold+bend*.65)
+    tf=CFrame.Angles(curl+math.sin(q)*amp*unfold+settle+pitch,math.cos(q+r.tail)*amp*.72*unfold+yaw,math.sin(q*2)*amp*.23*unfold+roll)
    elseif halo then
     local index=r.ring or r.depth
     local q=phase+index*1.35
@@ -7724,7 +7754,7 @@ def("Kagune FX","kaguneShirtHaise","Haise Sasaki · Shirt texture ID","asset",""
 def("Kagune FX","kaguneShirtMukade","Kaneki (Half Kakuja) · Shirt texture ID","asset","");def("Kagune FX","kagunePantsMukade","Kaneki (Half Kakuja) · Pants texture ID","asset","")
 def("Kagune FX","kaguneShirtReaper","Kaneki (Black Reaper) · Shirt texture ID","asset","");def("Kagune FX","kagunePantsReaper","Kaneki (Black Reaper) · Pants texture ID","asset","")
 def("Kagune FX","kaguneShirtDragon","Kaneki (Post Dragon) · Shirt texture ID","asset","");def("Kagune FX","kagunePantsDragon","Kaneki (Post Dragon) · Pants texture ID","asset","")
-toggle("Kagune FX","kaguneClickMotion","Mouse 1 cosmetic flourish",true);range("Kagune FX","kaguneClickMs","Flourish duration (ms)",520,350,1500);range("Kagune FX","kaguneClickGrow","Flourish size boost %",60,0,100);range("Kagune FX","kaguneClickForce","Flourish intensity %",145,20,220)
+toggle("Kagune FX","kaguneClickMotion","Mouse 1 cosmetic flourish",true);range("Kagune FX","kaguneClickMs","Flourish duration (ms)",520,350,1500);range("Kagune FX","kaguneClickGrow","Flourish expansion accent %",60,0,100);range("Kagune FX","kaguneClickForce","Flourish intensity %",145,20,220)
 choice("Kagune FX","kaguneStage","Kagune stage","Rinkaku",{"Rinkaku","Half Kakuja","Post Dragon"});toggle("Kagune FX","kaguneTransform","Activation gesture and RC formation",true);range("Kagune FX","kaguneTransformMs","Transformation duration (ms)",2200,800,3000);toggle("Kagune FX","kaguneGesture","Finger crack gesture",true);toggle("Kagune FX","kaguneMask","Mukade mask",true)
 toggle("Kagune FX","kaguneFx","RC anime effects",true);color("Kagune FX","kaguneFxA","RC energy color","FF254D");color("Kagune FX","kaguneFxB","RC mist color","20020B");range("Kagune FX","kaguneFxRate","RC particle density %",80,0,150);range("Kagune FX","kaguneFxGlow","RC glow intensity %",75,0,100);range("Kagune FX","kaguneFxTrail","RC trail intensity %",70,0,100);toggle("Kagune FX","kaguneFxPulse","RC energy pulse",true);toggle("Kagune FX","kaguneFxBurst","RC activation burst",true)
 toggle("Halos","halo","Show halo",false);choice("Halos","haloStyle","Orbit form","Ring",{"Ring","Classic Ring","Binary","Crown","Aether Crown","Spiral","Starfall","Lunar","Orbitals","Prism","Eclipse","Comet","Hexagon","Octagon","Star","Double Diamond","Void","Celestial","Stellaris","Cosmic","Cluster Halo","Fallen Fragments","Manji (卍)"});range("Halos","haloRadius","Radius %",88,45,175);range("Halos","haloHeight","Height above head %",105,55,220);range("Halos","haloSpin","Orbit speed %",75,0,200);color("Halos","haloColor","Halo color","FFB4D6");toggle("Halos","haloRainbow","Prismatic halo",false);choice("Halos","haloDetail","Halo geometry detail","High",{"Balanced","High","Ultra"});toggle("Halos","haloWalk","Walking halo reaction",true);range("Halos","haloGlow","Halo glow %",75,0,100)

@@ -128,6 +128,7 @@ function A:bind(char,body,head,s)
    local duration=math.clamp((cfg.kaguneClickMs or 520)/1000,.35,1.5)
    if mesh.flourishAt and now-mesh.flourishAt<duration then return end
    mesh.flourishAt=now;mesh.flourishSide=-(mesh.flourishSide or -1);mesh.flourishDuration=duration
+   mesh.flourishIndex=(mesh.flourishIndex or 0)%math.max(1,#mesh.parts)+1
   end)
  end
  if s.neon then self.highlight=U.new("Highlight",{Name="Neon",Adornee=char,DepthMode=Enum.HighlightDepthMode.Occluded},self.root) end

@@ -202,7 +202,15 @@ function M.clone(template,def,parent)
     local pos=model:GetPivot():PointToObjectSpace(o.WorldPosition)
     if math.abs(pos.X)>.04 then side=if pos.X<0 then -1 else 1 end
    end
-   table.insert(bones,{bone=o,seg=tonumber(seg) or depth,tail=tail,side=side,depth=depth,ring=tonumber(name:match("Ring_(%d+)")) or tonumber(name:match("(%d+)$"))})
+   local group=tail
+   if def.kind=="kagune" then
+    local owner=o:FindFirstAncestorWhichIsA("BasePart")
+    if owner then
+     group=tonumber(owner.Name:match("^Mesh_(%d+)$")) or tail
+     if side==0 then side=if model:GetPivot():PointToObjectSpace(owner.Position).X<0 then -1 else 1 end
+    end
+   end
+   table.insert(bones,{bone=o,seg=tonumber(seg) or depth,tail=tail,group=group,side=side,depth=depth,ring=tonumber(name:match("Ring_(%d+)")) or tonumber(name:match("(%d+)$"))})
   end
  end
  if #parts==0 then model:Destroy();return nil end
@@ -496,6 +504,10 @@ local function rcStep(record,s,now,move,still,allowed,char)
  local stage=record.form and record.form.stage or 1
  local boost=(1+.42*math.clamp(move or 0,0,1)+(if hum and hum.FloorMaterial==Enum.Material.Air then .15 else 0))*(1+(stage-1)*.16)
  local pulse=if s.kaguneFxPulse==false then 1 else .8+.2*math.sin(now*4.5)
+ if record.flourishAt and record.flourishDuration then
+  local x=math.clamp((now-record.flourishAt)/record.flourishDuration,0,1)
+  boost*=1+.55*math.sin(math.pi*x)^2
+ end
  local a=rcColor(s.kaguneFxA,"FF254D");local b=rcColor(s.kaguneFxB,"20020B")
  local palette=tostring(a).."/"..tostring(b)
  if rc.palette~=palette then
@@ -545,7 +557,7 @@ function M.step(record,char,body,head,s,time,walk,allowKaguneFx)
  if not flourishActive then record.flourishAt=nil end
  local peak=math.sin(math.pi*flourishProgress)^2
  local grow=math.clamp((s.kaguneClickGrow or 60)/100,0,1)
- local expand=1+peak*grow
+ local expand=1+peak*grow*.22
  local scale=math.clamp((if def.authored then 1 else def.width/record.width0)*factor*expand,.05,20)
  local finishing=record.wasFlourishing and not flourishActive
  record.wasFlourishing=flourishActive
@@ -613,15 +625,32 @@ function M.step(record,char,body,head,s,time,walk,allowKaguneFx)
     local unfold=if form then smoothstep((age-.37-(r.tail%4)*.025-math.min(r.seg*.012,.12))/.37) else 1
     local curl=(1-unfold)*math.min(.65,.17+r.seg*.065)
     local settle=if form and age>.65 and age<1 then math.sin((age-.65)*math.pi*7)*(.09*(1-age)) else 0
-    local flourish=0
+    -- Stylized animation of independently moving fantasy appendages.
+    -- No targets, collisions, damage, character displacement or server events.
+    local pitch,yaw,roll=0,0,0
     if flourishActive then
-     local lag=math.min(.12,r.seg*.009)
+     local group=r.group or r.tail
+     local count=math.max(1,#record.parts)
+     local selected=(record.flourishIndex or 1)-1
+     local distance=(group-1-selected)%count
+     local lag=math.min(.22,distance*.035+math.max(0,r.seg-1)*.009)
      local x=math.clamp((flourishProgress-lag)/(1-lag),0,1)
-     flourish=math.sin(math.pi*x)^2*(record.flourishSide or 1)
+     local envelope=math.sin(math.pi*x)^2
+     local wave=math.sin(2*math.pi*x)
+     local intensity=math.clamp((s.kaguneClickForce or 145)/100,.2,2.2)
+     local emphasis=if distance==0 then 1 elseif distance==1 then .60 else .25
+     local side=if r.side~=0 then r.side else (record.flourishSide or 1)
+     local weight=intensity*envelope*emphasis
+     if stage==4 then
+      -- Rigid-looking ornamental frames open rather than whip.
+      pitch=weight*.075; yaw=side*weight*.095;roll=side*weight*.12
+     elseif stage==2 then
+      pitch=weight*(.15+.12*wave);yaw=side*weight*.14;roll=side*weight*.08
+     else
+      pitch=weight*(.21+.18*wave);yaw=side*weight*.19;roll=weight*.10*wave
+     end
     end
-    local force=math.clamp((s.kaguneClickForce or 145)/100,.2,2.2)
-    local bend=flourish*force*math.min(.40,.12+r.seg*.022)*(if stage==4 then .28 else .8)
-    tf=CFrame.Angles(curl+math.sin(q)*amp*unfold+settle+bend*.75,math.cos(q+r.tail)*amp*.72*unfold+bend*1.35,math.sin(q*2)*amp*.23*unfold+bend*.65)
+    tf=CFrame.Angles(curl+math.sin(q)*amp*unfold+settle+pitch,math.cos(q+r.tail)*amp*.72*unfold+yaw,math.sin(q*2)*amp*.23*unfold+roll)
    elseif halo then
     local index=r.ring or r.depth
     local q=phase+index*1.35
